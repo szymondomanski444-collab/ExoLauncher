@@ -1,131 +1,121 @@
 """
-Exo Launcher - prosty launcher Minecraft (Java Edition) oparty o bibliotekę minecraft-launcher-lib.
+Exo Launcher - launcher Minecraft (Java Edition).
+
+Interfejs jest w HTML/CSS (index.html), a logika w Pythonie.
+Okno otwiera się na pełnym ekranie dzięki pywebview.
 
 Wymagania:
-    pip install minecraft-launcher-lib
-    Zainstalowana Java (np. JDK/JRE 21 dla nowszych wersji gry).
+    pip install -r requirements.txt
+    Zainstalowana Java (JDK/JRE 21 dla nowszych wersji gry).
 
 Uruchomienie:
     python minecraft_launcher.py
 """
 
+import json
 import os
 import subprocess
+import sys
 import threading
-import tkinter as tk
 import uuid
-from tkinter import ttk, messagebox
 
+import webview
 import minecraft_launcher_lib as mll
 
-APP_DIR = os.path.join(os.path.expanduser("~"), ".simple_mc_launcher")
+APP_DIR = os.path.join(os.path.expanduser("~"), ".exo_launcher")
 MC_DIR = os.path.join(APP_DIR, "minecraft")
 
 
-class Launcher(tk.Tk):
+def resource_path(name):
+    """Ścieżka do pliku dołączonego do programu (działa też w exe z PyInstaller)."""
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, name)
+
+
+class Api:
+    """Metody dostępne z JavaScriptu jako pywebview.api.*"""
+
     def __init__(self):
-        super().__init__()
-        self.title("Exo Launcher")
-        self.geometry("440x300")
-        self.resizable(False, False)
+        self.window = None
+        self.versions = []
 
-        self.all_versions = []
-        self._build_ui()
-        self.after(100, self.load_versions)
+    # ----- pomocnicze wywołania do JS -----
 
-    # ---------- UI ----------
+    def _js(self, code):
+        if self.window is not None:
+            self.window.evaluate_js(code)
 
-    def _build_ui(self):
-        pad = {"padx": 12, "pady": 6}
+    def _status(self, text):
+        self._js(f"setStatus({json.dumps(text)})")
 
-        ttk.Label(self, text="Nick:").grid(row=0, column=0, sticky="w", **pad)
-        self.username = tk.StringVar(value="Steve")
-        ttk.Entry(self, textvariable=self.username, width=30).grid(
-            row=0, column=1, sticky="ew", **pad)
+    def _progress(self, pct):
+        self._js(f"setProgress({pct})")
 
-        ttk.Label(self, text="Wersja:").grid(row=1, column=0, sticky="w", **pad)
-        self.version_var = tk.StringVar()
-        self.version_box = ttk.Combobox(
-            self, textvariable=self.version_var, state="readonly", width=28)
-        self.version_box.grid(row=1, column=1, sticky="ew", **pad)
+    def _error(self, text):
+        self._js(f"onError({json.dumps(text)})")
 
-        self.show_snapshots = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
-            self, text="Pokaż snapshoty", variable=self.show_snapshots,
-            command=self.refresh_list).grid(row=2, column=1, sticky="w", **pad)
+    # ----- wywoływane z JS -----
 
-        self.play_btn = ttk.Button(self, text="GRAJ", command=self.start_play)
-        self.play_btn.grid(row=3, column=0, columnspan=2, sticky="ew",
-                           padx=12, pady=12)
-
-        self.progress = ttk.Progressbar(self, mode="determinate")
-        self.progress.grid(row=4, column=0, columnspan=2, sticky="ew", padx=12)
-
-        self.status = tk.StringVar(value="Pobieranie listy wersji...")
-        ttk.Label(self, textvariable=self.status).grid(
-            row=5, column=0, columnspan=2, sticky="w", **pad)
-
-        self.columnconfigure(1, weight=1)
-
-    # ---------- Wersje ----------
-
-    def load_versions(self):
+    def init(self):
+        """Pobiera listę wersji w tle i przekazuje ją do interfejsu."""
         def worker():
             try:
-                versions = mll.utils.get_version_list()
+                self.versions = mll.utils.get_version_list()
+                self._js("onVersionsLoaded()")
+                self._status("Gotowe do gry")
             except Exception as e:
-                self.after(0, lambda: self.status.set(f"Błąd: {e}"))
-                return
-            self.all_versions = versions
-            self.after(0, self.refresh_list)
-            self.after(0, lambda: self.status.set("Gotowe."))
+                self._error(f"Nie udało się pobrać listy wersji: {e}")
 
         threading.Thread(target=worker, daemon=True).start()
+        return True
 
-    def refresh_list(self):
+    def get_versions(self, snapshots):
         allowed = {"release"}
-        if self.show_snapshots.get():
+        if snapshots:
             allowed.add("snapshot")
-        ids = [v["id"] for v in self.all_versions if v["type"] in allowed]
-        self.version_box["values"] = ids
-        if ids and self.version_var.get() not in ids:
-            self.version_var.set(ids[0])
+        return [v["id"] for v in self.versions if v["type"] in allowed]
 
-    # ---------- Granie ----------
-
-    def start_play(self):
-        version = self.version_var.get()
-        name = self.username.get().strip()
-
-        if not version:
-            messagebox.showwarning("Brak wersji", "Wybierz wersję gry.")
-            return
+    def play(self, name, version):
+        name = (name or "").strip()
         if not name:
-            messagebox.showwarning("Brak nicku", "Podaj nick.")
-            return
+            self._error("Podaj nick.")
+            return False
+        if not version:
+            self._error("Wybierz wersję.")
+            return False
 
-        self.play_btn.config(state="disabled")
         threading.Thread(target=self._install_and_launch,
                          args=(version, name), daemon=True).start()
+        return True
+
+    def quit(self):
+        if self.window is not None:
+            self.window.destroy()
+
+    # ----- praca w tle -----
 
     def _install_and_launch(self, version, name):
-        installed_ids = {v["id"] for v in mll.utils.get_installed_versions(MC_DIR)}
-
-        if version not in installed_ids:
-            callback = {
-                "setStatus": lambda t: self.after(0, lambda: self.status.set(t)),
-                "setProgress": lambda v: self.after(
-                    0, lambda: self.progress.configure(value=v)),
-                "setMax": lambda m: self.after(
-                    0, lambda: self.progress.configure(maximum=m)),
-            }
-            try:
-                mll.install.install_minecraft_version(version, MC_DIR, callback=callback)
-            except Exception as e:
-                self.after(0, lambda: self._fail(f"Instalacja nie powiodła się: {e}"))
-                return
-
         try:
+            installed = {v["id"] for v in mll.utils.get_installed_versions(MC_DIR)}
+            if version not in installed:
+                state = {"max": 100}
+
+                def set_status(t):
+                    self._status(t)
+
+                def set_max(m):
+                    state["max"] = m or 100
+
+                def set_progress(v):
+                    self._progress(int(v * 100 / state["max"]))
+
+                mll.install.install_minecraft_version(
+                    version, MC_DIR,
+                    callback={"setStatus": set_status,
+                              "setMax": set_max,
+                              "setProgress": set_progress},
+                )
+
             options = {
                 "username": name,
                 "uuid": uuid.uuid3(uuid.NAMESPACE_OID, name).hex,
@@ -133,19 +123,27 @@ class Launcher(tk.Tk):
             }
             command = mll.command.get_minecraft_command(version, MC_DIR, options)
             subprocess.Popen(command, cwd=MC_DIR)
-            self.after(0, lambda: self.status.set(f"Uruchomiono Minecraft {version}."))
+            self._progress(100)
+            self._status(f"Uruchomiono Minecraft {version}")
+            self._js("onGameStarted()")
         except Exception as e:
-            self.after(0, lambda: self._fail(f"Nie udało się uruchomić gry: {e}"))
-            return
+            self._error(f"Błąd: {e}")
 
-        self.after(0, lambda: self.play_btn.config(state="normal"))
 
-    def _fail(self, msg):
-        self.status.set(msg)
-        self.play_btn.config(state="normal")
-        messagebox.showerror("Błąd", msg)
+def main():
+    os.makedirs(MC_DIR, exist_ok=True)
+    api = Api()
+    window = webview.create_window(
+        "Exo Launcher",
+        resource_path("index.html"),
+        js_api=api,
+        fullscreen=True,
+        background_color="#000000",
+        min_size=(900, 600),
+    )
+    api.window = window
+    webview.start()
 
 
 if __name__ == "__main__":
-    os.makedirs(MC_DIR, exist_ok=True)
-    Launcher().mainloop()
+    main()
