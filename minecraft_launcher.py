@@ -1,5 +1,5 @@
 """
-Prosty launcher Minecraft (Java Edition) oparty o bibliotekę minecraft-launcher-lib.
+Exo Launcher - prosty launcher Minecraft (Java Edition) oparty o bibliotekę minecraft-launcher-lib.
 
 Wymagania:
     pip install minecraft-launcher-lib
@@ -25,7 +25,7 @@ MC_DIR = os.path.join(APP_DIR, "minecraft")
 class Launcher(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Simple Minecraft Launcher")
+        self.title("Exo Launcher")
         self.geometry("440x300")
         self.resizable(False, False)
 

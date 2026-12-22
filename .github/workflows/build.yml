@@ -18,9 +18,9 @@ jobs:
         run: python -m pip install -r requirements.txt
 
       - name: Build exe
-        run: python -m PyInstaller --onefile --windowed --name MinecraftLauncher minecraft_launcher.py
+        run: python -m PyInstaller --onefile --windowed --name ExoLauncher minecraft_launcher.py
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MinecraftLauncher
-          path: dist/MinecraftLauncher.exe
+          name: ExoLauncher
+          path: dist/ExoLauncher.exe
