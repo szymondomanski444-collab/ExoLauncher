@@ -1,8 +1,12 @@
 """
-Exo Launcher - launcher Minecraft (Java Edition).
+ExoLauncher - launcher Minecraft (Java Edition).
 
 Interfejs jest w HTML/CSS (index.html), a logika w Pythonie.
 Okno otwiera się na pełnym ekranie dzięki pywebview.
+
+Logowanie:
+  - bez konta (non-premium): wystarczy nick, UUID jest generowane lokalnie,
+  - przez Microsoft (premium): wymaga ID aplikacji z Azure, patrz MS_CLIENT_ID.
 
 Wymagania:
     pip install -r requirements.txt
@@ -18,12 +22,18 @@ import subprocess
 import sys
 import threading
 import uuid
+from urllib.parse import urlparse, parse_qs
 
 import webview
 import minecraft_launcher_lib as mll
 
 APP_DIR = os.path.join(os.path.expanduser("~"), ".exo_launcher")
 MC_DIR = os.path.join(APP_DIR, "minecraft")
+
+# ID aplikacji Azure do logowania Microsoft. Bez niej przycisk logowania
+# pokaże błąd, a tryb bez konta działa normalnie.
+MS_CLIENT_ID = ""
+MS_REDIRECT_URI = "https://login.live.com/oauth20_desktop.srf"
 
 
 def resource_path(name):
@@ -38,6 +48,7 @@ class Api:
     def __init__(self):
         self.window = None
         self.versions = []
+        self.account = None  # dane konta Microsoft po zalogowaniu
 
     # ----- pomocnicze wywołania do JS -----
 
@@ -75,13 +86,32 @@ class Api:
             allowed.add("snapshot")
         return [v["id"] for v in self.versions if v["type"] in allowed]
 
-    def play(self, name, version):
+    def play_offline(self, name):
+        """Tryb bez konta: nick wpisany przez gracza."""
         name = (name or "").strip()
         if not name:
             self._error("Podaj nick.")
             return False
+        self.account = None
+        self._js(f"onOfflineReady({json.dumps(name)})")
+        return True
+
+    def login_microsoft(self):
+        """Otwiera okno logowania Microsoft i czeka na wynik w tle."""
+        if not MS_CLIENT_ID:
+            self._error("Logowanie Microsoft wymaga ustawienia MS_CLIENT_ID w pliku programu.")
+            return False
+
+        threading.Thread(target=self._microsoft_flow, daemon=True).start()
+        return True
+
+    def play(self, name, version):
+        name = (name or "").strip()
         if not version:
             self._error("Wybierz wersję.")
+            return False
+        if self.account is None and not name:
+            self._error("Podaj nick.")
             return False
 
         threading.Thread(target=self._install_and_launch,
@@ -92,7 +122,47 @@ class Api:
         if self.window is not None:
             self.window.destroy()
 
-    # ----- praca w tle -----
+    # ----- logowanie Microsoft -----
+
+    def _microsoft_flow(self):
+        try:
+            state = mll.microsoft_account.get_secure_login_data(
+                MS_CLIENT_ID, MS_REDIRECT_URI, None)
+            login_url, state, code_verifier = state
+
+            auth_win = webview.create_window(
+                "Logowanie Microsoft", login_url, width=520, height=680)
+
+            code = None
+            while True:
+                try:
+                    current = auth_win.get_current_url() or ""
+                except Exception:
+                    break  # okno zamknięte przez gracza
+                if current.startswith(MS_REDIRECT_URI) and "code=" in current:
+                    query = parse_qs(urlparse(current).query)
+                    code = query.get("code", [None])[0]
+                    break
+                threading.Event().wait(0.5)
+
+            try:
+                auth_win.destroy()
+            except Exception:
+                pass
+
+            if not code:
+                self._error("Logowanie zostało anulowane.")
+                return
+
+            self.account = mll.microsoft_account.complete_login(
+                MS_CLIENT_ID, None, MS_REDIRECT_URI, code, code_verifier)
+            name = self.account["name"]
+            self._js(f"onMicrosoftReady({json.dumps(name)})")
+        except Exception as e:
+            self.account = None
+            self._error(f"Logowanie Microsoft nie powiodło się: {e}")
+
+    # ----- instalacja i start gry -----
 
     def _install_and_launch(self, version, name):
         try:
@@ -116,11 +186,19 @@ class Api:
                               "setProgress": set_progress},
                 )
 
-            options = {
-                "username": name,
-                "uuid": uuid.uuid3(uuid.NAMESPACE_OID, name).hex,
-                "token": "",
-            }
+            if self.account is not None:
+                options = {
+                    "username": self.account["name"],
+                    "uuid": self.account["id"],
+                    "token": self.account["access_token"],
+                }
+            else:
+                options = {
+                    "username": name,
+                    "uuid": uuid.uuid3(uuid.NAMESPACE_OID, name).hex,
+                    "token": "",
+                }
+
             command = mll.command.get_minecraft_command(version, MC_DIR, options)
             subprocess.Popen(command, cwd=MC_DIR)
             self._progress(100)
@@ -134,7 +212,7 @@ def main():
     os.makedirs(MC_DIR, exist_ok=True)
     api = Api()
     window = webview.create_window(
-        "Exo Launcher",
+        "ExoLauncher",
         resource_path("index.html"),
         js_api=api,
         fullscreen=True,

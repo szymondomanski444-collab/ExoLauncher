@@ -123,6 +123,31 @@
            transition: transform .4s, opacity .4s; }
   .toast.show { transform: translateY(0); opacity: 1; }
 
+  /* ekran startowy: wybór sposobu logowania */
+  .start { position: fixed; inset: 0; z-index: 10; background: #000;
+           display: flex; flex-direction: column; align-items: center; justify-content: center;
+           gap: 18px; transition: opacity .6s ease, visibility .6s; }
+  .start.hidden { opacity: 0; visibility: hidden; }
+  .start-logo { width: 130px; animation: float 4s ease-in-out infinite, fadeUp 1s ease both; }
+  .start-title { font-size: 34px; font-weight: 900; letter-spacing: 4px;
+                 animation: fadeUp 1s .1s ease both; }
+  .start-sub { color: var(--mute); font-size: 14px; letter-spacing: 1px; margin-bottom: 18px;
+               animation: fadeUp 1s .2s ease both; }
+  .start-buttons { display: flex; gap: 20px; animation: fadeUp 1s .3s ease both; }
+  .start-btn { width: 280px; padding: 26px 20px; background: var(--panel); color: var(--white);
+               border: 1px solid var(--line); border-radius: 12px; cursor: pointer;
+               display: flex; flex-direction: column; gap: 8px; align-items: center;
+               transition: transform .2s, border-color .3s, background .3s, box-shadow .3s;
+               font-family: inherit; }
+  .start-btn:hover { transform: translateY(-4px); border-color: var(--white);
+                     box-shadow: 0 10px 30px rgba(255,255,255,.12); }
+  .start-btn.primary { background: var(--white); color: var(--black); border-color: var(--white); }
+  .start-btn.primary .start-btn-sub { color: #444; }
+  .start-btn-title { font-size: 16px; font-weight: 800; letter-spacing: 1px; }
+  .start-btn-sub { font-size: 12px; color: var(--mute); }
+  .start-btn:disabled { opacity: .4; cursor: default; transform: none; }
+  .start-status { min-height: 20px; color: var(--mute); font-size: 13px; margin-top: 10px; }
+
   @keyframes slideIn { from { transform: translateX(-100%); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes fadeUp { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes shine { to { background-position: 200% center; } }
@@ -139,6 +164,23 @@
 </head>
 <body>
   <div class="bg"></div>
+
+  <div class="start" id="start">
+    <img src="exo_logo.png" class="start-logo" alt="">
+    <div class="start-title">ExoLauncher</div>
+    <div class="start-sub">Wybierz sposób logowania</div>
+    <div class="start-buttons">
+      <button class="start-btn" id="btn-offline" onclick="enterOffline()">
+        <span class="start-btn-title">GRAJ BEZ KONTA</span>
+        <span class="start-btn-sub">non-premium · wpisujesz nick</span>
+      </button>
+      <button class="start-btn primary" id="btn-ms" onclick="loginMicrosoft()">
+        <span class="start-btn-title">ZALOGUJ SIĘ</span>
+        <span class="start-btn-sub">konto Microsoft · premium</span>
+      </button>
+    </div>
+    <div class="start-status" id="start-status"></div>
+  </div>
 
   <div class="app">
     <aside class="sidebar">
@@ -216,7 +258,49 @@
   function onError(text) {
     setBusy(false);
     setStatus(text);
+    document.getElementById('start-status').textContent = text;
+    setStartButtons(true);
     showToast(text);
+  }
+
+  function setStartButtons(enabled) {
+    document.getElementById('btn-offline').disabled = !enabled;
+    document.getElementById('btn-ms').disabled = !enabled;
+  }
+
+  function hideStart() {
+    document.getElementById('start').classList.add('hidden');
+  }
+
+  function enterOffline() {
+    const name = document.getElementById('nick').value.trim();
+    if (!name) {
+      document.getElementById('start-status').textContent = 'Wpisz nick w panelu, żeby zagrać bez konta.';
+      document.getElementById('nick').focus();
+    }
+    pywebview.api.play_offline(name);
+  }
+
+  function onOfflineReady(name) {
+    document.getElementById('nick').disabled = false;
+    document.getElementById('nick').value = name;
+    document.getElementById('tag').textContent = 'TRYB BEZ KONTA';
+    hideStart();
+    setStatus('Gotowe do gry (bez konta)');
+  }
+
+  function loginMicrosoft() {
+    setStartButtons(false);
+    document.getElementById('start-status').textContent = 'Otwieram logowanie Microsoft...';
+    pywebview.api.login_microsoft();
+  }
+
+  function onMicrosoftReady(name) {
+    document.getElementById('nick').value = name;
+    document.getElementById('nick').disabled = true;
+    document.getElementById('tag').textContent = 'KONTO: ' + name.toUpperCase();
+    hideStart();
+    setStatus('Zalogowano jako ' + name);
   }
 
   function onVersionsLoaded() { refreshVersions(); document.getElementById('play').disabled = false; }
