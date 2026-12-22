@@ -17,10 +17,12 @@ Uruchomienie:
 """
 
 import json
+import logging
 import os
 import subprocess
 import sys
 import threading
+import traceback
 import uuid
 from urllib.parse import urlparse, parse_qs
 
@@ -29,6 +31,20 @@ import minecraft_launcher_lib as mll
 
 APP_DIR = os.path.join(os.path.expanduser("~"), ".exo_launcher")
 MC_DIR = os.path.join(APP_DIR, "minecraft")
+LOG_FILE = os.path.join(APP_DIR, "launcher.log")
+
+os.makedirs(APP_DIR, exist_ok=True)
+logging.basicConfig(filename=LOG_FILE, level=logging.INFO,
+                    format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
+log = logging.getLogger("exo")
+
+
+def _log_uncaught(exc_type, exc, tb):
+    log.error("Nieobsłużony błąd:\n%s", "".join(traceback.format_exception(exc_type, exc, tb)))
+
+
+sys.excepthook = _log_uncaught
+threading.excepthook = lambda args: _log_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
 
 # ID aplikacji Azure do logowania Microsoft. Bez niej przycisk logowania
 # pokaże błąd, a tryb bez konta działa normalnie.
@@ -53,8 +69,15 @@ class Api:
     # ----- pomocnicze wywołania do JS -----
 
     def _js(self, code):
-        if self.window is not None:
-            self.window.evaluate_js(code)
+        """Uruchamia JS w osobnym wątku, żeby nie blokować obsługi kliknięcia."""
+        def run():
+            try:
+                if self.window is not None:
+                    self.window.evaluate_js(code)
+            except Exception:
+                log.exception("Błąd przy wywołaniu JS: %s", code[:120])
+
+        threading.Thread(target=run, daemon=True).start()
 
     def _status(self, text):
         self._js(f"setStatus({json.dumps(text)})")
@@ -88,13 +111,18 @@ class Api:
 
     def play_offline(self, name):
         """Tryb bez konta: nick wpisany przez gracza."""
-        name = (name or "").strip()
-        if not name:
-            self._error("Podaj nick.")
+        try:
+            name = (name or "").strip()
+            log.info("Wybrano tryb bez konta, nick=%r", name)
+            if not name:
+                self._error("Podaj nick.")
+                return False
+            self.account = None
+            self._js(f"onOfflineReady({json.dumps(name)})")
+            return True
+        except Exception:
+            log.exception("play_offline")
             return False
-        self.account = None
-        self._js(f"onOfflineReady({json.dumps(name)})")
-        return True
 
     def login_microsoft(self):
         """Otwiera okno logowania Microsoft i czeka na wynik w tle."""
