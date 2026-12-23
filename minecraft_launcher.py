@@ -57,6 +57,22 @@ logging.basicConfig(filename=LOG_FILE, level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
 log = logging.getLogger("exo")
 
+# Bufor logów launchera dla zakładki Konsola (te same wpisy co w launcher.log).
+LAUNCHER_LINES = collections.deque(maxlen=2000)
+
+
+class _BufferHandler(logging.Handler):
+    def emit(self, record):
+        try:
+            LAUNCHER_LINES.append(self.format(record))
+        except Exception:
+            pass
+
+
+_buf_handler = _BufferHandler()
+_buf_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+logging.getLogger().addHandler(_buf_handler)
+
 
 def _log_uncaught(exc_type, exc, tb):
     log.error("Nieobsłużony błąd:\n%s", "".join(traceback.format_exception(exc_type, exc, tb)))
@@ -295,6 +311,9 @@ class Api:
 
     def get_log(self):
         return list(self.log_buffer)
+
+    def get_launcher_log(self):
+        return list(LAUNCHER_LINES)
 
     # ----- ustawienia -----
 

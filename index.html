@@ -203,6 +203,12 @@
              border-radius: var(--radius); padding: 16px; overflow: auto; font-family: Consolas, monospace;
              font-size: 12px; line-height: 1.6; color: #cfcfcf; white-space: pre-wrap; word-break: break-all; }
   .console-bar { display: flex; gap: 10px; margin-top: 14px; }
+  .console-tabs { display: flex; gap: 8px; margin-top: 24px; }
+  .ctab { padding: 8px 16px; background: transparent; color: var(--mute); border: 1px solid var(--line);
+          border-radius: 999px; cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: 1.4px;
+          transition: color .2s, border-color .2s, background .2s; }
+  .ctab:hover { color: var(--text); border-color: var(--line-hi); }
+  .ctab.active { color: var(--black); background: var(--white); border-color: var(--white); }
 
   /* ---------- dolny pasek ---------- */
   .bottom { grid-column: 2; display: flex; align-items: center; gap: 22px; padding: 0 40px;
@@ -438,6 +444,10 @@
       <div id="console-view" hidden>
         <div class="hero-title small">KONSOLA</div>
         <div class="hero-sub">Logi uruchomionej gry pojawiają się tutaj.</div>
+        <div class="console-tabs">
+          <button class="ctab active" id="ctab-game" onclick="setConsoleTab('game')">GRA</button>
+          <button class="ctab" id="ctab-launcher" onclick="setConsoleTab('launcher')">LAUNCHER</button>
+        </div>
         <div class="console" id="console"></div>
         <div class="console-bar">
           <button class="btn ghost" onclick="clearConsole()">WYCZYŚĆ</button>
@@ -542,6 +552,7 @@
     document.getElementById('settings-view').hidden = view !== 'settings';
     document.querySelectorAll('.nav-item').forEach(b =>
       b.classList.toggle('active', b.dataset.view === view));
+    if (view === 'console' && consoleTab === 'launcher') refreshLauncherLog();
   }
 
   function setIdentity(info) {
@@ -801,17 +812,43 @@
 
   // ----- konsola -----
 
-  function appendLogs(lines) {
+  let consoleTab = 'game';                       // 'game' albo 'launcher'
+  const consoleData = { game: [], launcher: [] };
+  const CONSOLE_MAX = 2000;
+
+  function renderConsole() {
     const box = document.getElementById('console');
     const nearBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
-    box.textContent += lines.join('\n') + '\n';
-    // ogranicz długość, żeby nie spowalniać interfejsu
-    const max = 200000;
-    if (box.textContent.length > max) box.textContent = box.textContent.slice(-max);
+    box.textContent = consoleData[consoleTab].join('\n');
     if (nearBottom) box.scrollTop = box.scrollHeight;
   }
 
-  function clearConsole() { document.getElementById('console').textContent = ''; }
+  // Logi gry (przychodzą na żywo z Pythona)
+  function appendLogs(lines) {
+    const arr = consoleData.game;
+    arr.push(...lines);
+    if (arr.length > CONSOLE_MAX) arr.splice(0, arr.length - CONSOLE_MAX);
+    if (consoleTab === 'game') renderConsole();
+  }
+
+  // Logi launchera (pobierane z Pythona)
+  async function refreshLauncherLog() {
+    consoleData.launcher = (await pywebview.api.get_launcher_log()).slice(-CONSOLE_MAX);
+    if (consoleTab === 'launcher') renderConsole();
+  }
+
+  function setConsoleTab(tab) {
+    consoleTab = tab;
+    document.getElementById('ctab-game').classList.toggle('active', tab === 'game');
+    document.getElementById('ctab-launcher').classList.toggle('active', tab === 'launcher');
+    if (tab === 'launcher') refreshLauncherLog();
+    renderConsole();
+  }
+
+  function clearConsole() {
+    consoleData[consoleTab] = [];
+    renderConsole();
+  }
 
   // ----- ustawienia -----
 
@@ -913,6 +950,10 @@
     showView('play');
     // Sygnał „okno żyje” dla watchdoga po stronie Pythona.
     setInterval(() => { try { pywebview.api.heartbeat(); } catch (e) {} }, 2000);
+    // Zakładka LAUNCHER odświeża się sama, gdy jest widoczna.
+    setInterval(() => {
+      if (consoleTab === 'launcher' && !document.getElementById('console-view').hidden) refreshLauncherLog();
+    }, 2000);
   });
 </script>
 </body>
