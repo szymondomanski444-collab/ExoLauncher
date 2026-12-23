@@ -35,7 +35,18 @@
   @keyframes drift { to { transform: translate(60px, 60px); } }
   @keyframes glow { to { transform: translate(-12vw, 8vh) scale(1.15); } }
 
-  .app { position: relative; z-index: 1; height: 100%; display: grid;
+  /* własny pasek tytułu (okno bez ramki) */
+  .titlebar { position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 20;
+              display: flex; align-items: center; justify-content: space-between;
+              background: #000; border-bottom: 1px solid var(--line); padding: 0 8px 0 14px;
+              font-size: 12px; letter-spacing: 1px; color: var(--mute); }
+  .titlebar .drag { flex: 1; height: 100%; display: flex; align-items: center; cursor: default; }
+  .titlebar .wbtn { width: 40px; height: 36px; background: none; border: none; color: var(--mute);
+                    font-size: 14px; cursor: pointer; font-family: inherit; }
+  .titlebar .wbtn:hover { color: var(--white); background: rgba(255,255,255,.08); }
+  .titlebar .wbtn.close:hover { background: #c42b1c; color: var(--white); }
+
+  .app { position: relative; z-index: 1; height: calc(100% - 36px); margin-top: 36px; display: grid;
          grid-template-columns: 240px 1fr; grid-template-rows: 1fr 96px; }
 
   /* lewy pasek */
@@ -164,6 +175,14 @@
 </head>
 <body>
   <div class="bg"></div>
+
+  <div class="titlebar">
+    <div class="drag pywebview-drag-region">ExoLauncher</div>
+    <div>
+      <button class="wbtn" onclick="onMinimize()">&#8211;</button>
+      <button class="wbtn close" onclick="onQuit()">&#10005;</button>
+    </div>
+  </div>
 
   <div class="start" id="start">
     <img src="exo_logo.png" class="start-logo" alt="">
@@ -336,6 +355,7 @@
   }
 
   function onQuit() { pywebview.api.quit(); }
+  function onMinimize() { pywebview.api.minimize(); }
 
   window.addEventListener('pywebviewready', () => {
     setStatus('Pobieranie listy wersji...');

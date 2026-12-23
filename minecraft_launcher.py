@@ -150,6 +150,10 @@ class Api:
         if self.window is not None:
             self.window.destroy()
 
+    def minimize(self):
+        if self.window is not None:
+            self.window.minimize()
+
     # ----- logowanie Microsoft -----
 
     def _microsoft_flow(self):
@@ -243,7 +247,9 @@ def main():
         "ExoLauncher",
         resource_path("index.html"),
         js_api=api,
-        fullscreen=True,
+        width=1100,
+        height=700,
+        frameless=True,
         background_color="#000000",
         min_size=(900, 600),
     )
