@@ -62,20 +62,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ExoLauncher
-          path: |
-            dist/ExoLauncher-Setup.exe
-            dist/ExoLauncher.zip
+          path: dist/ExoLauncher-Setup.exe
 
       - name: Commit installer and zip to repository
         if: github.ref == 'refs/heads/main'
         shell: bash
         run: |
           cp dist/ExoLauncher-Setup.exe ExoLauncher-Setup.exe
-          cp dist/ExoLauncher.zip ExoLauncher.zip
+          git rm -q --ignore-unmatch ExoLauncher.zip
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git rm -q --ignore-unmatch ExoLauncher.exe
-          git add ExoLauncher-Setup.exe ExoLauncher.zip
+          git add ExoLauncher-Setup.exe
           git diff --cached --quiet && exit 0
           git commit -m "Update installer and zip [skip ci]"
           git push

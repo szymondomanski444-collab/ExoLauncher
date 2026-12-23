@@ -7,6 +7,7 @@ tworzy skróty na pulpicie i w menu Start oraz zapisuje skrypt odinstalowania.
 Budowany w CI przez PyInstaller (--windowed --onefile).
 """
 
+import base64
 import os
 import subprocess
 import sys
@@ -34,10 +35,13 @@ def ps_quote(text):
 
 
 def run_ps(command):
-    """Uruchamia polecenie PowerShell bez okna i zwraca jego wynik."""
+    """Uruchamia polecenie PowerShell bez okna (zakodowane, żeby nie psuły się cudzysłowy)."""
+    encoded = base64.b64encode(command.encode("utf-16-le")).decode("ascii")
     result = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
         capture_output=True, text=True, creationflags=NO_WINDOW)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "Błąd PowerShell")
     return result.stdout.strip()
 
 
@@ -53,6 +57,8 @@ def make_shortcut(lnk_path, target, workdir):
         f"$s.WorkingDirectory='{ps_quote(workdir)}';"
         f"$s.IconLocation='{ps_quote(target)},0';"
         f"$s.Save()")
+    if not os.path.exists(lnk_path):
+        raise RuntimeError(f"Nie udało się utworzyć skrótu: {lnk_path}")
 
 
 def write_uninstaller(install_dir, desktop_lnk, startmenu_lnk):
