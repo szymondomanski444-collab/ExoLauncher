@@ -314,6 +314,11 @@
         <div class="hero-sub">Zaimportuj paczkę modów z CurseForge (plik .zip). Launcher utworzy z niej profil.</div>
         <div class="panel">
           <button class="btn" onclick="importPack()">IMPORTUJ PACZKĘ (.zip)</button>
+          <div class="field">
+            <label for="m-profile">Profil do uzupełnienia</label>
+            <select id="m-profile"></select>
+          </div>
+          <button class="btn ghost" onclick="fetchMissing()">POBIERZ BRAKUJĄCE MODY</button>
           <div id="pack-info" style="color:var(--mute);font-size:14px;line-height:1.5">
             Mody są pobierane z CurseForge, więc w ustawieniach musi być klucz API.
             Mody, których autor nie udostępnił do pobierania, zostaną zapisane w pliku BRAKUJACE_MODY.txt w folderze profilu.
@@ -602,6 +607,32 @@
       del.onclick = (e) => { e.stopPropagation(); deleteProfile(p.id); };
       mgmt.appendChild(profileCard(p, null, del));
     });
+    renderModsProfiles();
+  }
+
+  function renderModsProfiles() {
+    const sel = document.getElementById('m-profile');
+    const prev = sel.value;
+    sel.innerHTML = '';
+    profiles.forEach(p => {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.name;
+      sel.appendChild(o);
+    });
+    if (profiles.find(p => p.id === prev)) sel.value = prev;
+  }
+
+  function fetchMissing() {
+    const pid = document.getElementById('m-profile').value;
+    if (!pid) { showToast('Najpierw zaimportuj paczkę albo utwórz profil.'); return; }
+    pywebview.api.fetch_missing_mods(pid);
+  }
+
+  function onMissingDone(info) {
+    document.getElementById('pack-info').textContent =
+      'Pobrano modów: ' + info.got + '. Nadal brakuje: ' + info.left + '.';
+    showToast(info.left ? 'Nadal brakuje modów: ' + info.left : 'Wszystkie mody pobrane');
   }
 
   async function createProfile() {

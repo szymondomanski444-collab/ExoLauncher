@@ -444,6 +444,63 @@ class Api:
             log.exception("Import paczki")
             self._error(f"Import paczki nie powiódł się: {e}")
 
+    def fetch_missing_mods(self, pid):
+        """Pobiera mody z BRAKUJACE_MODY.txt dla wybranego profilu."""
+        key = load_settings().get("curseforge_key", "")
+        if not key:
+            self._error("Najpierw wpisz klucz API CurseForge w ustawieniach.")
+            return False
+        profile = next((p for p in load_profiles() if p["id"] == pid), None)
+        if profile is None:
+            self._error("Nie znaleziono profilu.")
+            return False
+        threading.Thread(target=self._fetch_missing_worker, args=(profile, key), daemon=True).start()
+        return True
+
+    def _fetch_missing_worker(self, profile, key):
+        try:
+            game_dir = profile["game_dir"]
+            path = os.path.join(game_dir, "BRAKUJACE_MODY.txt")
+            if not os.path.exists(path):
+                self._js(f"onMissingDone({json.dumps({'got': 0, 'left': 0})})")
+                return
+
+            with open(path, encoding="utf-8") as f:
+                lines = [line.strip() for line in f if line.strip()]
+            mods_dir = os.path.join(game_dir, "mods")
+            os.makedirs(mods_dir, exist_ok=True)
+
+            left, got = [], 0
+            for i, line in enumerate(lines, 1):
+                self._status(f"Pobieranie brakujących modów: {i}/{len(lines)}")
+                self._progress(int(i * 100 / len(lines)))
+                parts = line.split()
+                project_id, file_id = parts[1], parts[3]
+                try:
+                    url = curseforge_download_url(key, project_id, file_id)
+                    if not url:
+                        left.append(line)
+                        continue
+                    name = unquote(url.rsplit("/", 1)[-1])
+                    urllib.request.urlretrieve(url, os.path.join(mods_dir, name))
+                    got += 1
+                except Exception as e:
+                    log.warning("Nie udało się pobrać moda %s: %s", line, e)
+                    left.append(line)
+
+            if left:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("\n".join(left) + "\n")
+            else:
+                os.remove(path)
+
+            self._progress(100)
+            self._status(f"Pobrano {got} modów, nadal brakuje {len(left)}")
+            self._js(f"onMissingDone({json.dumps({'got': got, 'left': len(left)})})")
+        except Exception as e:
+            log.exception("Pobieranie brakujących modów")
+            self._error(f"Pobieranie modów nie powiodło się: {e}")
+
     def _ensure_neoforge(self, profile, mc, callback):
         ldr = mll.mod_loader.get_mod_loader("neoforge")
         lv = profile.get("loader_version") or ldr.get_latest_loader_version(mc)
