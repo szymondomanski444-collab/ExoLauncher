@@ -11,6 +11,7 @@ import base64
 import os
 import subprocess
 import sys
+import time
 import tkinter as tk
 import zipfile
 from tkinter import filedialog, messagebox, ttk
@@ -43,6 +44,32 @@ def run_ps(command):
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "Błąd PowerShell")
     return result.stdout.strip()
+
+
+def close_running_launcher(exe):
+    """Zamyka działający launcher, bo Windows nie pozwoli nadpisać zablokowanego ExoLauncher.exe.
+    Czeka, aż plik zostanie zwolniony (zwykle kilka sekund)."""
+    subprocess.run(["taskkill", "/F", "/IM", f"{APP_NAME}.exe"],
+                   capture_output=True, creationflags=NO_WINDOW)
+    deadline = time.time() + 30
+    while os.path.exists(exe) and time.time() < deadline:
+        try:
+            with open(exe, "ab"):
+                return
+        except OSError:
+            time.sleep(0.5)
+
+
+def extract_member(z, member, target):
+    """Wypakowuje jeden plik; przy blokadzie ponawia próbę przez chwilę."""
+    for attempt in range(20):
+        try:
+            z.extract(member, target)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.5)
 
 
 def special_folder(name):
@@ -180,10 +207,12 @@ class Installer(tk.Tk):
         target = self.dir_var.get().strip()
         try:
             os.makedirs(target, exist_ok=True)
+            # Przy aktualizacji stary launcher może jeszcze działać i blokować pliki.
+            close_running_launcher(os.path.join(target, APP_NAME, f"{APP_NAME}.exe"))
             with zipfile.ZipFile(zip_path) as z:
                 members = z.infolist()
                 for i, member in enumerate(members, 1):
-                    z.extract(member, target)
+                    extract_member(z, member, target)
                     self.progress["value"] = i * 100 / len(members)
                     if i % 20 == 0:
                         self.update_idletasks()
