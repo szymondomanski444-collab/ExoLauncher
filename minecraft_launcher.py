@@ -258,6 +258,7 @@ class Api:
             acc = {}
         self.account_token = acc.get("token") or None   # sesja konta ExoLauncher
         self.account_nick = acc.get("nick") or None
+        self.game = acc.get("game") if isinstance(acc.get("game"), dict) else None   # konto gry: premium/offline
         self._hb_started = False
 
     def heartbeat(self):
@@ -411,8 +412,6 @@ class Api:
     def get_identity(self):
         if self.account is not None:
             return {"name": self.account["name"], "kind": "microsoft"}
-        if self.offline_name and self.offline_name == self.account_nick:
-            return {"name": self.offline_name, "kind": "exo"}
         if self.offline_name:
             return {"name": self.offline_name, "kind": "offline"}
         return None
@@ -422,8 +421,12 @@ class Api:
         if not name:
             self._error("Podaj nick.")
             return False
+        if not self.account_token:
+            self._error("Najpierw zaloguj się na konto ExoLauncher.")
+            return False
         self.account = None
         self.offline_name = name
+        self._save_game("offline", name)
         self._js(f"onOfflineReady({json.dumps(name)})")
         return True
 
@@ -444,9 +447,11 @@ class Api:
     # ----- konto ExoLauncher i znajomi (serwer na Vercelu) -----
 
     def _store_account(self, token, nick):
-        save_json(ACCOUNT_FILE, {"token": token, "nick": nick})
+        if nick != self.account_nick:
+            self.game = None   # inne konto – nie przenosimy wyboru konta gry
         self.account_token = token
         self.account_nick = nick
+        save_json(ACCOUNT_FILE, {"token": token, "nick": nick, "game": self.game})
         self._start_heartbeat()
 
     def _clear_account(self):
@@ -456,10 +461,13 @@ class Api:
             pass
         self.account_token = None
         self.account_nick = None
+        self.game = None
 
-    def _use_account(self, nick):
-        self.account = None
-        self.offline_name = nick   # w grze konto ExoLauncher używa nicku, bez logowania Microsoft
+    def _save_game(self, kind, name):
+        """Zapisuje wybór konta gry (premium albo offline) przypisany do konta ExoLauncher."""
+        self.game = {"kind": kind, "name": name}
+        if self.account_token:
+            save_json(ACCOUNT_FILE, {"token": self.account_token, "nick": self.account_nick, "game": self.game})
 
     def _start_heartbeat(self):
         if not self._hb_started:
@@ -474,12 +482,15 @@ class Api:
         self._js("onAccountExpired()")
 
     def account_restore(self):
-        """Przy starcie: jeśli konto było zapamiętane, loguje na nie i zwraca nick. Inaczej None."""
-        if self.account_token and self.account_nick:
-            self._use_account(self.account_nick)
-            self._start_heartbeat()
-            return self.account_nick
-        return None
+        """Zapamiętane konto ExoLauncher: nick i konto gry offline (premium trzeba wybrać ponownie)."""
+        if not (self.account_token and self.account_nick):
+            return None
+        self._start_heartbeat()
+        game = self.game if self.game and self.game.get("kind") == "offline" else None
+        if game:
+            self.account = None
+            self.offline_name = game["name"]
+        return {"nick": self.account_nick, "game": game}
 
     def account_register(self, nick, password):
         return self._account_request("/api/register", nick, password)
@@ -504,9 +515,9 @@ class Api:
             return
         if status == 200 and data.get("token"):
             self._store_account(data["token"], data.get("nick", nick))
-            self._use_account(self.account_nick)
             log.info("Zalogowano na konto ExoLauncher: %s", self.account_nick)
-            self._js(f"onAccountReady({json.dumps(self.account_nick)})")
+            restored = self.account_restore()
+            self._js(f"onAccountReady({json.dumps(restored['nick'])}, {json.dumps(restored['game'])})")
         else:
             self._js(f"onAccountError({json.dumps(data.get('error', 'Nie udało się połączyć z serwerem.'))})")
 
@@ -598,6 +609,7 @@ class Api:
                 return
             self.account = account
             self.offline_name = None
+            self._save_game("microsoft", account["name"])
             self._js(f"onMicrosoftReady({json.dumps(account['name'])})")
         except Exception as e:
             log.exception("Logowanie Microsoft")

@@ -365,19 +365,25 @@
       <img src="exo_logo_alpha.png" class="start-logo" alt="">
     </div>
     <div class="start-title">EXOLAUNCHER</div>
-    <div class="start-sub">Wybierz sposób logowania</div>
+    <div class="start-sub" id="start-sub">Konto ExoLauncher</div>
     <div class="start-buttons" id="start-buttons">
-      <button class="start-btn" id="btn-offline" onclick="enterOffline()">
-        <span class="start-btn-title">GRAJ BEZ KONTA</span>
-        <span class="start-btn-sub">non-premium · wpisujesz nick</span>
+      <button class="start-btn primary" onclick="showAccountForm('register')">
+        <span class="start-btn-title">UTWÓRZ KONTO</span>
+        <span class="start-btn-sub">nick i hasło</span>
       </button>
-      <button class="start-btn" id="btn-exo" onclick="showAccountForm()">
-        <span class="start-btn-title">KONTO EXOLAUNCHER</span>
-        <span class="start-btn-sub">nick i hasło · znajomi</span>
-      </button>
-      <button class="start-btn primary" id="btn-ms" onclick="loginMicrosoft()">
+      <button class="start-btn" onclick="showAccountForm('login')">
         <span class="start-btn-title">ZALOGUJ SIĘ</span>
-        <span class="start-btn-sub">konto Microsoft · premium</span>
+        <span class="start-btn-sub">masz już konto</span>
+      </button>
+    </div>
+    <div class="start-buttons" id="game-buttons" hidden>
+      <button class="start-btn primary" id="btn-ms" onclick="loginMicrosoft()">
+        <span class="start-btn-title">MINECRAFT PREMIUM</span>
+        <span class="start-btn-sub">konto Microsoft</span>
+      </button>
+      <button class="start-btn" id="btn-offline" onclick="enterOffline()">
+        <span class="start-btn-title">OFFLINE</span>
+        <span class="start-btn-sub">non-premium · wpisujesz nick</span>
       </button>
     </div>
     <div class="start-form" id="offline-form" hidden>
@@ -390,14 +396,11 @@
     </div>
     <div class="start-form" id="account-form" hidden>
       <input class="start-nick" id="acc-nick" placeholder="Nick (3-16 znaków)" maxlength="16" autocomplete="username"
-             onkeydown="if (event.key === 'Enter') submitAccount('login')">
+             onkeydown="if (event.key === 'Enter') submitAccount()">
       <input class="start-nick" id="acc-pass" type="password" placeholder="Hasło (min. 8 znaków)" maxlength="100"
-             autocomplete="current-password" onkeydown="if (event.key === 'Enter') submitAccount('login')">
-      <button class="start-btn primary" onclick="submitAccount('login')">
-        <span class="start-btn-title">ZALOGUJ</span>
-      </button>
-      <button class="start-btn" onclick="submitAccount('register')">
-        <span class="start-btn-title">UTWÓRZ KONTO</span>
+             autocomplete="current-password" onkeydown="if (event.key === 'Enter') submitAccount()">
+      <button class="start-btn primary" onclick="submitAccount()">
+        <span class="start-btn-title" id="acc-submit-title">ZALOGUJ</span>
       </button>
       <button class="quit" onclick="cancelAccountForm()">&larr; Wróć</button>
     </div>
@@ -640,7 +643,7 @@
   function setIdentity(info) {
     identity = info;
     document.getElementById('acc-name').textContent = info ? info.name : '—';
-    const kinds = { microsoft: 'Konto Microsoft', exo: 'Konto ExoLauncher', offline: 'Bez konta' };
+    const kinds = { microsoft: 'Premium · Microsoft', offline: 'Offline' };
     document.getElementById('acc-kind').textContent = info ? kinds[info.kind] : '';
   }
 
@@ -700,7 +703,7 @@
     const ram = settings.ram_mb ? (settings.ram_mb / 1024).toFixed(1) + ' GB' : '—';
     status.replaceChildren(st,
       panelRow('Konto', identity
-        ? identity.name + ' (' + ({ microsoft: 'Microsoft', exo: 'ExoLauncher', offline: 'bez konta' }[identity.kind]) + ')'
+        ? identity.name + ' (' + ({ microsoft: 'Premium', offline: 'offline' }[identity.kind]) + ')'
         : 'nie zalogowano'),
       panelRow('Java', settings.java_path ? 'ręczna ścieżka' : 'automatycznie'),
       panelRow('RAM', ram),
@@ -720,26 +723,18 @@
   // ----- ekran startowy i logowanie -----
 
   function setStartButtons(enabled) {
-    document.getElementById('btn-offline').disabled = !enabled;
-    document.getElementById('btn-ms').disabled = !enabled;
+    document.querySelectorAll('#start .start-btn').forEach(b => b.disabled = !enabled);
   }
 
   function hideStart() { document.getElementById('start').classList.add('hidden'); }
   function showStart() { document.getElementById('start').classList.remove('hidden'); }
 
   function enterOffline() {
-    // pokazujemy pole nicku dopiero po kliknięciu przycisku
-    document.getElementById('start-buttons').hidden = true;
-    document.getElementById('offline-form').hidden = false;
-    document.getElementById('start-status').textContent = '';
+    showStartPane('offline-form');
     setTimeout(() => document.getElementById('start-nick').focus(), 50);
   }
 
-  function cancelOffline() {
-    document.getElementById('offline-form').hidden = true;
-    document.getElementById('start-buttons').hidden = false;
-    document.getElementById('start-status').textContent = '';
-  }
+  function cancelOffline() { showStartPane('game-buttons'); }
 
   function confirmOffline() {
     const name = document.getElementById('start-nick').value.trim();
@@ -776,12 +771,12 @@
   }
 
   function onLoggedOut() {
+    accountNick = null;
     setIdentity(null);
     friendsData = null;
     renderFriends();
-    cancelOffline();
+    resetStartForms();
     setStartButtons(true);
-    document.getElementById('start-status').textContent = '';
     showStart();
     updatePlayButton();
   }
@@ -789,31 +784,42 @@
   // ----- konto ExoLauncher i znajomi -----
 
   let friendsData = null;   // {friends, incoming, outgoing} z serwera
+  let accountNick = null;   // nick zalogowanego konta ExoLauncher (null = niezalogowany)
+  let accMode = 'login';    // formularz konta: 'login' albo 'register'
 
-  function isExoAccount() { return !!identity && identity.kind === 'exo'; }
+  function isExoAccount() { return !!accountNick; }
 
-  function resetStartForms() {
-    document.getElementById('account-form').hidden = true;
-    document.getElementById('offline-form').hidden = true;
-    document.getElementById('start-buttons').hidden = false;
+  // Ekran startowy: dwa przyciski konta, wybór konta gry, pole nicku offline albo formularz konta.
+  const START_PANES = {
+    'start-buttons': 'Konto ExoLauncher',
+    'game-buttons': 'Wybierz konto gry',
+    'offline-form': 'Wpisz nick do gry offline',
+    'account-form': 'Logowanie do konta ExoLauncher',
+  };
+
+  function showStartPane(id) {
+    Object.keys(START_PANES).forEach(p => document.getElementById(p).hidden = p !== id);
+    document.getElementById('start-sub').textContent = START_PANES[id];
     document.getElementById('start-status').textContent = '';
   }
 
-  function showAccountForm() {
-    document.getElementById('start-buttons').hidden = true;
-    document.getElementById('offline-form').hidden = true;
-    document.getElementById('account-form').hidden = false;
-    document.getElementById('start-status').textContent = '';
+  function resetStartForms() { showStartPane(accountNick ? 'game-buttons' : 'start-buttons'); }
+
+  function showGamePicker() { showStartPane('game-buttons'); showStart(); }
+
+  function showAccountForm(mode) {
+    accMode = mode === 'register' ? 'register' : 'login';
+    document.getElementById('acc-submit-title').textContent =
+      accMode === 'register' ? 'UTWÓRZ KONTO' : 'ZALOGUJ';
+    showStartPane('account-form');
     showStart();
     setTimeout(() => document.getElementById('acc-nick').focus(), 50);
   }
 
-  function cancelAccountForm() {
-    resetStartForms();
-    if (identity) hideStart();
-  }
+  function cancelAccountForm() { showStartPane('start-buttons'); }
 
-  function submitAccount(mode) {
+  function submitAccount() {
+    const mode = accMode;
     const nick = document.getElementById('acc-nick').value.trim();
     const pass = document.getElementById('acc-pass').value;
     if (!nick || !pass) {
@@ -827,15 +833,21 @@
     else pywebview.api.account_login(nick, pass);
   }
 
-  function onAccountReady(nick) {
+  // game: zapamiętane konto gry (offline) albo null – wtedy użytkownik wybiera premium/offline.
+  function onAccountReady(nick, game) {
     document.getElementById('acc-pass').value = '';
-    resetStartForms();
+    accountNick = nick;
     setStartButtons(true);
-    setIdentity({ name: nick, kind: 'exo' });
-    hideStart();
-    setStatus('Zalogowano na konto ' + nick);
-    updatePlayButton();
+    renderFriends();
     refreshFriends();
+    setStatus('Zalogowano na konto ' + nick);
+    if (game) {
+      onOfflineReady(game.name);
+    } else {
+      setIdentity(null);
+      updatePlayButton();
+      showGamePicker();
+    }
   }
 
   function onAccountError(text) {
@@ -845,6 +857,7 @@
 
   function onAccountExpired() {
     showToast('Sesja konta wygasła. Zaloguj się ponownie.');
+    accountNick = null;
     setIdentity(null);
     friendsData = null;
     renderFriends();
@@ -1243,7 +1256,7 @@
     renderFriends();
     // Zapamiętane konto logujemy od razu, bez ekranu startowego.
     const restored = await pywebview.api.account_restore();
-    if (restored) onAccountReady(restored);
+    if (restored) onAccountReady(restored.nick, restored.game);
     // Sygnał „okno żyje” dla watchdoga po stronie Pythona.
     setInterval(() => { try { pywebview.api.heartbeat(); } catch (e) {} }, 2000);
     // Lista znajomych odświeża się co 30 s, gdy zalogowane jest konto ExoLauncher.
