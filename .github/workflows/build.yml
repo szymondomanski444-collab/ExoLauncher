@@ -20,22 +20,43 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Build exe
-        run: python -m PyInstaller --onefile --name ExoLauncher --add-data "index.html;." --add-data "exo_logo.png;." minecraft_launcher.py
+      - name: Build app folder (onedir, with version metadata)
+        run: python -m PyInstaller --onedir --name ExoLauncher --version-file version_info.txt --add-data "index.html;." --add-data "exo_logo.png;." minecraft_launcher.py
+
+      - name: Sign exe (only when certificate secrets are set)
+        shell: pwsh
+        env:
+          CERT_PFX_BASE64: ${{ secrets.CERT_PFX_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.CERT_PASSWORD }}
+        run: |
+          if (-not $env:CERT_PFX_BASE64) {
+            Write-Host "Brak certyfikatu - pomijam podpis."
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX_BASE64))
+          $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $env:CERT_PASSWORD)
+          Set-AuthenticodeSignature -FilePath "dist/ExoLauncher/ExoLauncher.exe" -Certificate $cert -HashAlgorithm SHA256 -TimestampServer "http://timestamp.digicert.com"
+          Remove-Item $pfx
+
+      - name: Zip app folder
+        shell: pwsh
+        run: Compress-Archive -Path dist/ExoLauncher -DestinationPath dist/ExoLauncher.zip
 
       - uses: actions/upload-artifact@v4
         with:
           name: ExoLauncher
-          path: dist/ExoLauncher.exe
+          path: dist/ExoLauncher.zip
 
-      - name: Commit exe to repository
+      - name: Commit zip to repository
         if: github.ref == 'refs/heads/main'
         shell: bash
         run: |
-          cp dist/ExoLauncher.exe ExoLauncher.exe
+          cp dist/ExoLauncher.zip ExoLauncher.zip
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add ExoLauncher.exe
+          git rm -q --ignore-unmatch ExoLauncher.exe
+          git add ExoLauncher.zip
           git diff --cached --quiet && exit 0
-          git commit -m "Update ExoLauncher.exe [skip ci]"
+          git commit -m "Update ExoLauncher.zip [skip ci]"
           git push
