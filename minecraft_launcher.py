@@ -1,23 +1,25 @@
 """
 ExoLauncher - launcher Minecraft (Java Edition).
 
-Interfejs jest w HTML/CSS (index.html), a logika w Pythonie.
-Okno działa w trybie bez ramki z własnym paskiem tytułu.
+Interfejs: index.html (HTML/CSS/JS), logika: ten plik (Python), okno: pywebview.
 
-Logowanie:
-  - bez konta (non-premium): wystarczy nick, UUID jest generowane lokalnie,
-  - przez Microsoft (premium): wymaga ID aplikacji z Azure, patrz MS_CLIENT_ID.
+Funkcje:
+  - profile (instancje) z osobnym folderem, wersją, loaderem i Quick Play,
+  - loadery: Vanilla, Fabric, Forge (NeoForge nie jest obsługiwany przez tę wersję biblioteki),
+  - konsola gry z logami na żywo,
+  - czas gry liczony dla każdego profilu,
+  - logowanie: bez konta (non-premium) albo Microsoft (premium, wymaga MS_CLIENT_ID),
+  - wylogowanie,
+  - sprawdzanie aktualizacji launchera z pliku version.txt w repozytorium.
 
-Ustawienia zapisywane są w ~/.exo_launcher/settings.json.
+Pliki danych: ~/.exo_launcher/ (settings.json, profiles.json, launcher.log, instances/).
 
 Wymagania:
     pip install -r requirements.txt
-    Zainstalowana Java (JDK/JRE 21 dla nowszych wersji gry).
-
-Uruchomienie:
-    python minecraft_launcher.py
+    Java (JDK/JRE 21 dla nowszych wersji gry).
 """
 
+import collections
 import json
 import logging
 import os
@@ -25,17 +27,27 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 import traceback
+import urllib.request
 import uuid
+import webbrowser
+from datetime import datetime
 from urllib.parse import urlparse, parse_qs
 
 import webview
 import minecraft_launcher_lib as mll
 
+APP_VERSION = "1.0.0"
+UPDATE_VERSION_URL = "https://raw.githubusercontent.com/szymondomanski444-collab/exolauncher/main/version.txt"
+REPO_URL = "https://github.com/szymondomanski444-collab/ExoLauncher"
+
 APP_DIR = os.path.join(os.path.expanduser("~"), ".exo_launcher")
-MC_DIR = os.path.join(APP_DIR, "minecraft")
+MC_DIR = os.path.join(APP_DIR, "minecraft")          # wspólne wersje i biblioteki
+INSTANCES_DIR = os.path.join(APP_DIR, "instances")   # osobny folder na każdy profil
 LOG_FILE = os.path.join(APP_DIR, "launcher.log")
 SETTINGS_FILE = os.path.join(APP_DIR, "settings.json")
+PROFILES_FILE = os.path.join(APP_DIR, "profiles.json")
 
 os.makedirs(APP_DIR, exist_ok=True)
 logging.basicConfig(filename=LOG_FILE, level=logging.INFO,
@@ -50,10 +62,12 @@ def _log_uncaught(exc_type, exc, tb):
 sys.excepthook = _log_uncaught
 threading.excepthook = lambda args: _log_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
 
-# ID aplikacji Azure do logowania Microsoft. Bez niej przycisk logowania
-# pokaże błąd, a tryb bez konta działa normalnie.
+# ID aplikacji Azure do logowania Microsoft (patrz instrukcja w rozmowie).
 MS_CLIENT_ID = ""
 MS_REDIRECT_URI = "https://login.live.com/oauth20_desktop.srf"
+
+LOADERS = ("vanilla", "fabric", "forge")
+LOADER_NAMES = {"vanilla": "Vanilla", "fabric": "Fabric", "forge": "Forge"}
 
 DEFAULT_SETTINGS = {
     "game_fullscreen": False,
@@ -68,18 +82,28 @@ DEFAULT_SETTINGS = {
 }
 
 
+# ----- dane na dysku -----
+
+def load_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def save_json(path, data):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+
+
 def load_settings():
     settings = dict(DEFAULT_SETTINGS)
-    try:
-        with open(SETTINGS_FILE, encoding="utf-8") as f:
-            settings.update(json.load(f))
-    except (OSError, ValueError):
-        pass  # brak pliku albo uszkodzony - używamy domyślnych
+    settings.update(load_json(SETTINGS_FILE, {}))
     return settings
 
 
 def clean_settings(data):
-    """Sprawdza i normalizuje wartości z interfejsu."""
     s = dict(DEFAULT_SETTINGS)
     s["game_fullscreen"] = bool(data.get("game_fullscreen"))
     s["launcher_fullscreen"] = bool(data.get("launcher_fullscreen"))
@@ -93,8 +117,30 @@ def clean_settings(data):
     return s
 
 
+def load_profiles():
+    return load_json(PROFILES_FILE, [])
+
+
+def save_profiles(profiles):
+    save_json(PROFILES_FILE, profiles)
+
+
+def clean_profile(data, existing=None):
+    p = dict(existing or {})
+    p["name"] = str(data.get("name", "")).strip()[:40] or "Profil"
+    p["mc_version"] = str(data.get("mc_version", "")).strip()
+    loader = str(data.get("loader", "vanilla"))
+    p["loader"] = loader if loader in LOADERS else "vanilla"
+    p["server"] = str(data.get("server", "")).strip()
+    p["world"] = str(data.get("world", "")).strip()
+    return p
+
+
+def version_tuple(text):
+    return tuple(int(x) for x in text.split(".") if x.isdigit())
+
+
 def resource_path(name):
-    """Ścieżka do pliku dołączonego do programu (działa też w exe z PyInstaller)."""
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, name)
 
@@ -105,8 +151,11 @@ class Api:
     def __init__(self):
         self.window = None
         self.versions = []
-        self.account = None  # dane konta Microsoft po zalogowaniu
+        self.account = None        # konto Microsoft po zalogowaniu
+        self.offline_name = None   # nick w trybie bez konta
         self.launcher_fs = False
+        self.game_proc = None
+        self.log_buffer = collections.deque(maxlen=2000)
 
     # ----- pomocnicze wywołania do JS -----
 
@@ -128,12 +177,12 @@ class Api:
         self._js(f"setProgress({pct})")
 
     def _error(self, text):
+        log.warning("Błąd dla użytkownika: %s", text)
         self._js(f"onError({json.dumps(text)})")
 
-    # ----- wywoływane z JS -----
+    # ----- start i aktualizacje -----
 
     def init(self):
-        """Pobiera listę wersji w tle i przekazuje ją do interfejsu."""
         def worker():
             try:
                 self.versions = mll.utils.get_version_list()
@@ -141,8 +190,28 @@ class Api:
                 self._status("Gotowe do gry")
             except Exception as e:
                 self._error(f"Nie udało się pobrać listy wersji: {e}")
+            self._check_update()
 
         threading.Thread(target=worker, daemon=True).start()
+        return True
+
+    def _check_update(self):
+        try:
+            with urllib.request.urlopen(UPDATE_VERSION_URL, timeout=10) as r:
+                latest = r.read().decode("utf-8").strip()
+            info = {"current": APP_VERSION, "latest": latest,
+                    "newer": version_tuple(latest) > version_tuple(APP_VERSION)}
+        except Exception as e:
+            log.warning("Sprawdzanie aktualizacji nie powiodło się: %s", e)
+            info = {"current": APP_VERSION, "error": str(e)}
+        self._js(f"onUpdateInfo({json.dumps(info)})")
+
+    def check_update(self):
+        threading.Thread(target=self._check_update, daemon=True).start()
+        return True
+
+    def open_repo(self):
+        webbrowser.open(REPO_URL)
         return True
 
     def get_versions(self, snapshots):
@@ -150,6 +219,11 @@ class Api:
         if snapshots:
             allowed.add("snapshot")
         return [v["id"] for v in self.versions if v["type"] in allowed]
+
+    def get_log(self):
+        return list(self.log_buffer)
+
+    # ----- ustawienia -----
 
     def get_settings(self):
         return load_settings()
@@ -161,68 +235,87 @@ class Api:
             self._error(f"Nieprawidłowe ustawienia: {e}")
             return load_settings()
 
-        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-            json.dump(settings, f, indent=2, ensure_ascii=False)
-
+        save_json(SETTINGS_FILE, settings)
         if self.window is not None and settings["launcher_fullscreen"] != self.launcher_fs:
             self.window.toggle_fullscreen()
             self.launcher_fs = settings["launcher_fullscreen"]
-
         log.info("Zapisano ustawienia: %s", settings)
         return settings
 
+    # ----- profile -----
+
+    def get_profiles(self):
+        return load_profiles()
+
+    def create_profile(self, data):
+        p = clean_profile(data)
+        if not p["mc_version"]:
+            self._error("Wybierz wersję Minecrafta.")
+            return load_profiles()
+        pid = uuid.uuid4().hex[:8]
+        p.update({
+            "id": pid,
+            "game_dir": os.path.join(INSTANCES_DIR, pid),
+            "playtime_s": 0,
+            "last_played": None,
+        })
+        os.makedirs(p["game_dir"], exist_ok=True)
+        profiles = load_profiles()
+        profiles.append(p)
+        save_profiles(profiles)
+        log.info("Utworzono profil %s (%s %s)", p["name"], p["mc_version"], p["loader"])
+        return profiles
+
+    def delete_profile(self, pid):
+        # Folder z plikami gry zostaje na dysku, żeby nie stracić świata ani modów.
+        profiles = [p for p in load_profiles() if p["id"] != pid]
+        save_profiles(profiles)
+        return profiles
+
+    def _add_playtime(self, pid, seconds):
+        profiles = load_profiles()
+        for p in profiles:
+            if p["id"] == pid:
+                p["playtime_s"] = int(p.get("playtime_s", 0)) + seconds
+                p["last_played"] = datetime.now().isoformat(timespec="minutes")
+        save_profiles(profiles)
+
+    # ----- logowanie -----
+
+    def get_identity(self):
+        if self.account is not None:
+            return {"name": self.account["name"], "kind": "microsoft"}
+        if self.offline_name:
+            return {"name": self.offline_name, "kind": "offline"}
+        return None
+
     def play_offline(self, name):
-        """Tryb bez konta: nick wpisany przez gracza."""
-        try:
-            name = (name or "").strip()
-            log.info("Wybrano tryb bez konta, nick=%r", name)
-            if not name:
-                self._error("Podaj nick.")
-                return False
-            self.account = None
-            self._js(f"onOfflineReady({json.dumps(name)})")
-            return True
-        except Exception:
-            log.exception("play_offline")
+        name = (name or "").strip()
+        if not name:
+            self._error("Podaj nick.")
             return False
+        self.account = None
+        self.offline_name = name
+        self._js(f"onOfflineReady({json.dumps(name)})")
+        return True
 
     def login_microsoft(self):
-        """Otwiera okno logowania Microsoft i czeka na wynik w tle."""
         if not MS_CLIENT_ID:
             self._error("Logowanie Microsoft wymaga ustawienia MS_CLIENT_ID w pliku programu.")
             return False
-
         threading.Thread(target=self._microsoft_flow, daemon=True).start()
         return True
 
-    def play(self, name, version):
-        name = (name or "").strip()
-        if not version:
-            self._error("Wybierz wersję.")
-            return False
-        if self.account is None and not name:
-            self._error("Podaj nick.")
-            return False
-
-        threading.Thread(target=self._install_and_launch,
-                         args=(version, name), daemon=True).start()
+    def logout(self):
+        self.account = None
+        self.offline_name = None
+        self._js("onLoggedOut()")
         return True
-
-    def quit(self):
-        if self.window is not None:
-            self.window.destroy()
-
-    def minimize(self):
-        if self.window is not None:
-            self.window.minimize()
-
-    # ----- logowanie Microsoft -----
 
     def _microsoft_flow(self):
         try:
             login_url, state, code_verifier = mll.microsoft_account.get_secure_login_data(
                 MS_CLIENT_ID, MS_REDIRECT_URI, None)
-
             auth_win = webview.create_window(
                 "Logowanie Microsoft", login_url, width=520, height=680)
 
@@ -233,8 +326,7 @@ class Api:
                 except Exception:
                     break  # okno zamknięte przez gracza
                 if current.startswith(MS_REDIRECT_URI) and "code=" in current:
-                    query = parse_qs(urlparse(current).query)
-                    code = query.get("code", [None])[0]
+                    code = parse_qs(urlparse(current).query).get("code", [None])[0]
                     break
                 threading.Event().wait(0.5)
 
@@ -250,41 +342,70 @@ class Api:
             account = mll.microsoft_account.complete_login(
                 MS_CLIENT_ID, None, MS_REDIRECT_URI, code, code_verifier)
             if account.get("error"):
-                self.account = None
                 self._error(f"Konto nie ma licencji Minecraft: {account.get('errorMessage', '')}")
                 return
             self.account = account
-            name = self.account["name"]
-            self._js(f"onMicrosoftReady({json.dumps(name)})")
+            self.offline_name = None
+            self._js(f"onMicrosoftReady({json.dumps(account['name'])})")
         except Exception as e:
+            log.exception("Logowanie Microsoft")
             self.account = None
             self._error(f"Logowanie Microsoft nie powiodło się: {e}")
 
-    # ----- instalacja i start gry -----
+    # ----- granie -----
 
-    def _install_and_launch(self, version, name):
+    def play_profile(self, pid):
+        if self.account is None and not self.offline_name:
+            self._error("Zaloguj się albo wybierz grę bez konta.")
+            return False
+        if self.game_proc is not None and self.game_proc.poll() is None:
+            self._error("Gra już działa.")
+            return False
+        profile = next((p for p in load_profiles() if p["id"] == pid), None)
+        if profile is None:
+            self._error("Nie znaleziono profilu.")
+            return False
+        threading.Thread(target=self._install_and_launch, args=(profile,), daemon=True).start()
+        return True
+
+    def _find_launch_id(self, mc_version, loader):
+        ids = [v["id"] for v in mll.utils.get_installed_versions(MC_DIR)]
+        if loader == "vanilla":
+            return mc_version if mc_version in ids else None
+        if loader == "fabric":
+            return next((i for i in ids if i.startswith("fabric-loader-")
+                         and i.endswith("-" + mc_version)), None)
+        if loader == "forge":
+            return next((i for i in ids if i.startswith(mc_version + "-forge")), None)
+        return None
+
+    def _install_and_launch(self, profile):
         try:
             settings = load_settings()
+            mc = profile["mc_version"]
+            loader = profile["loader"]
 
-            installed = {v["id"] for v in mll.utils.get_installed_versions(MC_DIR)}
-            if version not in installed:
-                state = {"max": 100}
+            state = {"max": 100}
+            callback = {
+                "setStatus": lambda t: self._status(t),
+                "setMax": lambda m: state.__setitem__("max", m or 100),
+                "setProgress": lambda v: self._progress(int(v * 100 / state["max"])),
+            }
 
-                def set_status(t):
-                    self._status(t)
-
-                def set_max(m):
-                    state["max"] = m or 100
-
-                def set_progress(v):
-                    self._progress(int(v * 100 / state["max"]))
-
-                mll.install.install_minecraft_version(
-                    version, MC_DIR,
-                    callback={"setStatus": set_status,
-                              "setMax": set_max,
-                              "setProgress": set_progress},
-                )
+            launch_id = self._find_launch_id(mc, loader)
+            if launch_id is None:
+                self._status(f"Instalacja {mc} ({LOADER_NAMES[loader]})...")
+                mll.install.install_minecraft_version(mc, MC_DIR, callback=callback)
+                if loader == "fabric":
+                    mll.fabric.install_fabric(mc, MC_DIR, callback=callback)
+                elif loader == "forge":
+                    forge_version = mll.forge.find_forge_version(mc)
+                    if not forge_version:
+                        raise RuntimeError(f"Brak Forge dla wersji {mc}")
+                    mll.forge.install_forge_version(forge_version, MC_DIR, callback=callback)
+                launch_id = self._find_launch_id(mc, loader)
+                if launch_id is None:
+                    raise RuntimeError("Nie udało się znaleźć zainstalowanej wersji")
 
             if self.account is not None:
                 options = {
@@ -294,8 +415,8 @@ class Api:
                 }
             else:
                 options = {
-                    "username": name,
-                    "uuid": uuid.uuid3(uuid.NAMESPACE_OID, name).hex,
+                    "username": self.offline_name,
+                    "uuid": uuid.uuid3(uuid.NAMESPACE_OID, self.offline_name).hex,
                     "token": "",
                 }
 
@@ -304,32 +425,72 @@ class Api:
             if settings["jvm_args"]:
                 jvm += shlex.split(settings["jvm_args"])
             options["jvmArguments"] = jvm
+            options["gameDirectory"] = profile["game_dir"]
             options["customResolution"] = True
             options["resolutionWidth"] = str(settings["game_width"])
             options["resolutionHeight"] = str(settings["game_height"])
             if settings["java_path"]:
                 options["executablePath"] = settings["java_path"]
+            if profile.get("server"):
+                options["quickPlayMultiplayer"] = profile["server"]
+            elif profile.get("world"):
+                options["quickPlaySingleplayer"] = profile["world"]
 
-            command = mll.command.get_minecraft_command(version, MC_DIR, options)
+            command = mll.command.get_minecraft_command(launch_id, MC_DIR, options)
             if settings["game_fullscreen"]:
                 command.append("--fullscreen")
 
-            subprocess.Popen(command, cwd=MC_DIR)
-            log.info("Uruchomiono grę %s, RAM=%s MB", version, ram)
+            self.log_buffer.clear()
+            proc = subprocess.Popen(
+                command, cwd=profile["game_dir"], stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, bufsize=1,
+                encoding="utf-8", errors="replace")
+            self.game_proc = proc
+            log.info("Uruchomiono profil %s (%s)", profile["name"], launch_id)
 
-            self._progress(100)
-            self._status(f"Uruchomiono Minecraft {version}")
-            self._js("onGameStarted()")
-
+            self._js(f"onGameStarted({json.dumps(profile['id'])})")
+            self._status(f"Gra uruchomiona: {profile['name']}")
             if settings["close_on_play"]:
                 self.quit()
+                return
+
+            started = time.time()
+            self._read_output(proc)
+            proc.wait()
+            self._add_playtime(profile["id"], int(time.time() - started))
+            self._js(f"onGameExited({proc.returncode})")
         except Exception as e:
             log.exception("Start gry")
             self._error(f"Błąd: {e}")
+            self._js("onGameExited(-1)")
+
+    def _read_output(self, proc):
+        """Czyta logi gry i wysyła je do konsoli partiami (żeby nie zalać interfejsu)."""
+        batch, last = [], time.time()
+        for raw in proc.stdout:
+            line = raw.rstrip("\n")
+            self.log_buffer.append(line)
+            batch.append(line)
+            if len(batch) >= 30 or time.time() - last > 0.3:
+                self._js(f"appendLogs({json.dumps(batch)})")
+                batch, last = [], time.time()
+        if batch:
+            self._js(f"appendLogs({json.dumps(batch)})")
+
+    # ----- okno -----
+
+    def quit(self):
+        if self.window is not None:
+            self.window.destroy()
+
+    def minimize(self):
+        if self.window is not None:
+            self.window.minimize()
 
 
 def main():
     os.makedirs(MC_DIR, exist_ok=True)
+    os.makedirs(INSTANCES_DIR, exist_ok=True)
     api = Api()
     window = webview.create_window(
         "ExoLauncher",

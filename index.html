@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Exo Launcher</title>
+<title>ExoLauncher</title>
 <style>
   :root {
     --black: #000;
@@ -16,8 +16,9 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; background: var(--black); color: var(--white);
                font-family: "Segoe UI", system-ui, Arial, sans-serif; overflow: hidden; }
+  [hidden] { display: none !important; }
 
-  /* animowane tło: siatka + dryfująca poświata */
+  /* animowane tło */
   .bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
   .bg::before {
     content: ""; position: absolute; inset: -50%;
@@ -35,12 +36,12 @@
   @keyframes drift { to { transform: translate(60px, 60px); } }
   @keyframes glow { to { transform: translate(-12vw, 8vh) scale(1.15); } }
 
-  /* własny pasek tytułu (okno bez ramki) */
+  /* pasek tytułu (okno bez ramki) */
   .titlebar { position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 20;
               display: flex; align-items: center; justify-content: space-between;
               background: #000; border-bottom: 1px solid var(--line); padding: 0 8px 0 14px;
               font-size: 12px; letter-spacing: 1px; color: var(--mute); }
-  .titlebar .drag { flex: 1; height: 100%; display: flex; align-items: center; cursor: default; }
+  .titlebar .drag { flex: 1; height: 100%; display: flex; align-items: center; }
   .titlebar .wbtn { width: 40px; height: 36px; background: none; border: none; color: var(--mute);
                     font-size: 14px; cursor: pointer; font-family: inherit; }
   .titlebar .wbtn:hover { color: var(--white); background: rgba(255,255,255,.08); }
@@ -51,17 +52,18 @@
 
   /* lewy pasek */
   .sidebar { grid-row: 1 / 3; background: rgba(0,0,0,.85); border-right: 1px solid var(--line);
-             display: flex; flex-direction: column; padding: 28px 20px; gap: 28px;
+             display: flex; flex-direction: column; padding: 24px 18px; gap: 22px;
              animation: slideIn .7s cubic-bezier(.2,.8,.2,1) both; }
   .brand { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-  .brand-logo { width: 88px; height: auto; animation: float 4s ease-in-out infinite; }
+  .brand-logo { width: 84px; height: auto; animation: float 4s ease-in-out infinite; }
   .brand-name { font-size: 16px; font-weight: 800; letter-spacing: 2px; }
   @keyframes float { 50% { transform: translateY(-6px); } }
+
   .play-btn { width: 100%; padding: 18px 0; border: 1px solid var(--white); background: var(--white);
               color: var(--black); font-size: 18px; font-weight: 800; letter-spacing: 3px;
               cursor: pointer; border-radius: 6px; display: flex; align-items: center;
               justify-content: center; gap: 10px; transition: transform .15s, box-shadow .3s;
-              animation: pulse 2.4s ease-in-out infinite; }
+              animation: pulse 2.4s ease-in-out infinite; font-family: inherit; }
   .play-btn:hover { transform: translateY(-2px); box-shadow: 0 0 28px rgba(255,255,255,.35); }
   .play-btn:active { transform: translateY(0) scale(.98); }
   .play-btn:disabled { opacity: .35; animation: none; cursor: default; transform: none; box-shadow: none; }
@@ -77,22 +79,28 @@
               border: none; background: none; text-align: left; font-family: inherit; }
   .nav-item:hover { color: var(--white); background: rgba(255,255,255,.06); }
   .nav-item.active { color: var(--white); background: rgba(255,255,255,.1); }
-  .sidebar .spacer { flex: 1; }
+  .spacer { flex: 1; }
+
+  .account { border-top: 1px solid var(--line); padding-top: 14px; display: flex;
+             flex-direction: column; gap: 6px; }
+  .acc-name { font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acc-kind { font-size: 11px; color: var(--mute); letter-spacing: 1px; text-transform: uppercase; }
   .quit { color: var(--mute); font-size: 12px; cursor: pointer; background: none; border: none;
-          text-align: left; font-family: inherit; letter-spacing: 1px; }
+          text-align: left; font-family: inherit; letter-spacing: 1px; padding: 4px 0; }
   .quit:hover { color: var(--white); }
 
   /* główna część */
-  main { padding: 56px 64px; overflow: auto; animation: fadeUp .9s ease both; }
-  .hero-title { font-size: 72px; font-weight: 900; letter-spacing: 6px; line-height: 1;
+  main { padding: 48px 56px; overflow: auto; animation: fadeUp .9s ease both; }
+  .hero-title { font-size: 64px; font-weight: 900; letter-spacing: 6px; line-height: 1;
                 background: linear-gradient(90deg, #fff, #777, #fff);
                 background-size: 200% auto; -webkit-background-clip: text; background-clip: text;
                 color: transparent; animation: shine 6s linear infinite; }
+  .hero-title.small { font-size: 40px; }
   .hero-sub { color: var(--mute); margin-top: 12px; font-size: 16px; letter-spacing: .5px; }
 
-  .panel { margin-top: 48px; max-width: 520px; background: var(--panel); border: 1px solid var(--line);
-           border-radius: 10px; padding: 26px; display: grid; gap: 18px;
-           animation: fadeUp 1s .15s ease both; }
+  .panel { margin-top: 28px; max-width: 560px; background: var(--panel); border: 1px solid var(--line);
+           border-radius: 10px; padding: 24px; display: grid; gap: 16px;
+           animation: fadeUp 1s .1s ease both; }
   .field label { display: block; font-size: 12px; color: var(--mute); letter-spacing: 1px;
                  text-transform: uppercase; margin-bottom: 8px; }
   .field input, .field select {
@@ -104,19 +112,45 @@
   .toggle { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--mute);
             cursor: pointer; user-select: none; }
   .toggle input { appearance: none; width: 42px; height: 24px; background: var(--line);
-                  border-radius: 24px; position: relative; cursor: pointer; transition: background .3s; }
+                  border-radius: 24px; position: relative; cursor: pointer; transition: background .3s; flex: none; }
   .toggle input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
                          background: var(--white); border-radius: 50%; transition: transform .3s; }
   .toggle input:checked { background: var(--white); }
   .toggle input:checked::after { transform: translateX(18px); background: var(--black); }
 
-  /* dolny pasek */
+  .btn { padding: 12px 18px; border: 1px solid var(--white); background: var(--white); color: var(--black);
+         font-weight: 800; letter-spacing: 1px; border-radius: 6px; cursor: pointer; font-family: inherit;
+         transition: transform .15s, box-shadow .3s; }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 0 20px rgba(255,255,255,.25); }
+  .btn.ghost { background: none; color: var(--white); border-color: var(--line); }
+  .btn.ghost:hover { border-color: var(--white); }
+  .btn.small { padding: 8px 12px; font-size: 12px; }
+
+  /* karty profili */
+  .profile-list { margin-top: 28px; display: grid; gap: 12px; max-width: 720px;
+                  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .pcard { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+           padding: 18px; cursor: pointer; transition: transform .2s, border-color .3s, background .3s;
+           animation: fadeUp .5s ease both; display: flex; flex-direction: column; gap: 6px; }
+  .pcard:hover { transform: translateY(-3px); border-color: #555; }
+  .pcard.selected { border-color: var(--white); background: #181818; box-shadow: 0 0 22px rgba(255,255,255,.12); }
+  .pc-name { font-size: 16px; font-weight: 800; }
+  .pc-meta { font-size: 12px; color: var(--mute); letter-spacing: .5px; }
+  .pc-actions { margin-top: 8px; display: flex; justify-content: flex-end; }
+  .empty { color: var(--mute); margin-top: 28px; font-size: 14px; }
+
+  /* konsola */
+  .console { margin-top: 24px; height: 60vh; background: #050505; border: 1px solid var(--line);
+             border-radius: 10px; padding: 14px; overflow: auto; font-family: Consolas, monospace;
+             font-size: 12px; line-height: 1.5; color: #d6d6d6; white-space: pre-wrap; word-break: break-all; }
+  .console-bar { display: flex; gap: 10px; margin-top: 12px; }
+
+  /* bottom */
   .bottom { grid-column: 2; border-top: 1px solid var(--line); background: rgba(0,0,0,.85);
-            display: flex; align-items: center; gap: 24px; padding: 0 40px;
+            display: flex; align-items: center; gap: 24px; padding: 0 36px;
             animation: fadeUp .8s .3s ease both; }
   .status-box { flex: 1; min-width: 0; }
-  .status { font-size: 14px; color: var(--white); white-space: nowrap; overflow: hidden;
-            text-overflow: ellipsis; }
+  .status { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bar { margin-top: 10px; height: 4px; background: var(--line); border-radius: 4px; overflow: hidden; }
   .bar-fill { height: 100%; width: 0%; background: var(--white); border-radius: 4px;
               position: relative; transition: width .4s ease; overflow: hidden; }
@@ -126,30 +160,24 @@
   @keyframes shimmer { to { transform: translateX(100%); } }
   .version-tag { font-size: 12px; color: var(--mute); letter-spacing: 1px; white-space: nowrap; }
 
-  /* toast z błędami */
-  .toast { position: fixed; right: 32px; bottom: 120px; z-index: 5; background: var(--white);
-           color: var(--black); padding: 14px 18px; border-radius: 8px; font-size: 14px;
-           max-width: 380px; box-shadow: 0 10px 30px rgba(0,0,0,.6);
-           transform: translateY(20px); opacity: 0; pointer-events: none;
-           transition: transform .4s, opacity .4s; }
-  .toast.show { transform: translateY(0); opacity: 1; }
-
-  /* ekran startowy: wybór sposobu logowania */
+  /* ekran startowy */
   .start { position: fixed; inset: 0; z-index: 10; background: #000;
            display: flex; flex-direction: column; align-items: center; justify-content: center;
            gap: 18px; transition: opacity .6s ease, visibility .6s; }
   .start.hidden { opacity: 0; visibility: hidden; }
   .start-logo { width: 130px; animation: float 4s ease-in-out infinite, fadeUp 1s ease both; }
-  .start-title { font-size: 34px; font-weight: 900; letter-spacing: 4px;
-                 animation: fadeUp 1s .1s ease both; }
-  .start-sub { color: var(--mute); font-size: 14px; letter-spacing: 1px; margin-bottom: 18px;
+  .start-title { font-size: 34px; font-weight: 900; letter-spacing: 4px; animation: fadeUp 1s .1s ease both; }
+  .start-sub { color: var(--mute); font-size: 14px; letter-spacing: 1px; margin-bottom: 8px;
                animation: fadeUp 1s .2s ease both; }
+  .start-nick { width: 280px; background: var(--ink); color: var(--white); border: 1px solid var(--line);
+                border-radius: 6px; padding: 12px 14px; font-size: 15px; font-family: inherit; outline: none;
+                text-align: center; animation: fadeUp 1s .25s ease both; }
+  .start-nick:focus { border-color: var(--white); }
   .start-buttons { display: flex; gap: 20px; animation: fadeUp 1s .3s ease both; }
   .start-btn { width: 280px; padding: 26px 20px; background: var(--panel); color: var(--white);
                border: 1px solid var(--line); border-radius: 12px; cursor: pointer;
                display: flex; flex-direction: column; gap: 8px; align-items: center;
-               transition: transform .2s, border-color .3s, background .3s, box-shadow .3s;
-               font-family: inherit; }
+               transition: transform .2s, border-color .3s, background .3s, box-shadow .3s; font-family: inherit; }
   .start-btn:hover { transform: translateY(-4px); border-color: var(--white);
                      box-shadow: 0 10px 30px rgba(255,255,255,.12); }
   .start-btn.primary { background: var(--white); color: var(--black); border-color: var(--white); }
@@ -159,6 +187,14 @@
   .start-btn:disabled { opacity: .4; cursor: default; transform: none; }
   .start-status { min-height: 20px; color: var(--mute); font-size: 13px; margin-top: 10px; }
 
+  /* toast */
+  .toast { position: fixed; right: 32px; bottom: 120px; z-index: 30; background: var(--white);
+           color: var(--black); padding: 14px 18px; border-radius: 8px; font-size: 14px;
+           max-width: 380px; box-shadow: 0 10px 30px rgba(0,0,0,.6);
+           transform: translateY(20px); opacity: 0; pointer-events: none;
+           transition: transform .4s, opacity .4s; }
+  .toast.show { transform: translateY(0); opacity: 1; }
+
   @keyframes slideIn { from { transform: translateX(-100%); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes fadeUp { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes shine { to { background-position: 200% center; } }
@@ -166,10 +202,10 @@
   @media (max-width: 800px) {
     .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr 96px; }
     .sidebar { grid-row: auto; flex-direction: row; align-items: center; padding: 14px 18px; }
-    nav { display: none; }
+    nav, .brand, .account { display: none; }
     .bottom { grid-column: 1; }
-    main { padding: 32px; }
-    .hero-title { font-size: 44px; }
+    main { padding: 28px; }
+    .hero-title { font-size: 40px; }
   }
 </style>
 </head>
@@ -184,10 +220,12 @@
     </div>
   </div>
 
+  <!-- ekran startowy -->
   <div class="start" id="start">
     <img src="exo_logo.png" class="start-logo" alt="">
     <div class="start-title">ExoLauncher</div>
     <div class="start-sub">Wybierz sposób logowania</div>
+    <input class="start-nick" id="start-nick" placeholder="Nick (bez konta)" maxlength="16" autocomplete="off">
     <div class="start-buttons">
       <button class="start-btn" id="btn-offline" onclick="enterOffline()">
         <span class="start-btn-title">GRAJ BEZ KONTA</span>
@@ -213,31 +251,73 @@
       </button>
       <nav>
         <button class="nav-item active" data-view="play" onclick="showView('play')">Graj</button>
+        <button class="nav-item" data-view="profiles" onclick="showView('profiles')">Profile</button>
+        <button class="nav-item" data-view="console" onclick="showView('console')">Konsola</button>
         <button class="nav-item" data-view="settings" onclick="showView('settings')">Ustawienia</button>
       </nav>
       <div class="spacer"></div>
+      <div class="account">
+        <div class="acc-name" id="acc-name">—</div>
+        <div class="acc-kind" id="acc-kind"></div>
+        <button class="quit" onclick="onLogout()">WYLOGUJ</button>
+      </div>
       <button class="quit" onclick="onQuit()">WYJDŹ</button>
     </aside>
 
     <main>
+      <!-- Graj -->
       <div id="play-view">
-      <div class="hero-title">MINECRAFT</div>
-      <div class="hero-sub">Jeden przycisk. Cała reszta dzieje się sama.</div>
-
-      <div class="panel">
-        <div class="field">
-          <label for="nick">Nick</label>
-          <input id="nick" value="Steve" maxlength="16" autocomplete="off">
-        </div>
-        <div class="field">
-          <label for="version">Wersja</label>
-          <select id="version"><option>Pobieranie listy...</option></select>
-        </div>
-      </div>
+        <div class="hero-title">GRAJ</div>
+        <div class="hero-sub">Wybierz profil i kliknij GRAJ.</div>
+        <div class="profile-list" id="profile-list"></div>
       </div>
 
+      <!-- Profile -->
+      <div id="profiles-view" hidden>
+        <div class="hero-title small">PROFILE</div>
+        <div class="panel">
+          <div class="field">
+            <label for="p-name">Nazwa</label>
+            <input id="p-name" maxlength="40" placeholder="np. Survival" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="p-mc">Wersja Minecrafta</label>
+            <select id="p-mc"></select>
+          </div>
+          <div class="field">
+            <label for="p-loader">Loader</label>
+            <select id="p-loader">
+              <option value="vanilla">Vanilla</option>
+              <option value="fabric">Fabric</option>
+              <option value="forge">Forge</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="p-server">Quick Play: serwer (opcjonalnie)</label>
+            <input id="p-server" placeholder="np. mc.example.com" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="p-world">Quick Play: świat (opcjonalnie)</label>
+            <input id="p-world" placeholder="nazwa zapisu" autocomplete="off">
+          </div>
+          <button class="btn" onclick="createProfile()">UTWÓRZ PROFIL</button>
+        </div>
+        <div class="profile-list" id="profiles-list"></div>
+      </div>
+
+      <!-- Konsola -->
+      <div id="console-view" hidden>
+        <div class="hero-title small">KONSOLA</div>
+        <div class="hero-sub">Logi uruchomionej gry pojawiają się tutaj.</div>
+        <div class="console" id="console"></div>
+        <div class="console-bar">
+          <button class="btn ghost" onclick="clearConsole()">WYCZYŚĆ</button>
+        </div>
+      </div>
+
+      <!-- Ustawienia -->
       <div id="settings-view" hidden>
-        <div class="hero-title" style="font-size:44px">USTAWIENIA</div>
+        <div class="hero-title small">USTAWIENIA</div>
         <div class="panel">
           <label class="toggle"><input type="checkbox" id="s-gfs"> Pełny ekran gry</label>
           <div class="field">
@@ -263,11 +343,19 @@
             <input id="s-jvm" placeholder="np. -XX:+UseG1GC" autocomplete="off">
           </div>
           <label class="toggle"><input type="checkbox" id="s-lfs"> Pełny ekran launchera</label>
-          <label class="toggle"><input type="checkbox" id="s-snap"> Pokaż snapshoty</label>
+          <label class="toggle"><input type="checkbox" id="s-snap" onchange="onSnapChange()"> Pokaż snapshoty</label>
           <label class="toggle"><input type="checkbox" id="s-close"> Zamknij launcher po uruchomieniu gry</label>
-          <button class="start-btn primary" style="width:100%;padding:14px" onclick="saveSettings()">
-            <span class="start-btn-title">ZAPISZ</span>
-          </button>
+          <button class="btn" onclick="saveSettings()">ZAPISZ</button>
+        </div>
+        <div class="panel">
+          <div class="field">
+            <label>Aktualizacje</label>
+            <div id="update-info" style="color:var(--mute);font-size:14px">Wersja <span id="cur-ver"></span></div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn ghost" onclick="checkUpdate()">SPRAWDŹ AKTUALIZACJE</button>
+            <button class="btn ghost" onclick="openRepo()">OTWÓRZ REPOZYTORIUM</button>
+          </div>
         </div>
       </div>
     </main>
@@ -277,26 +365,27 @@
         <div class="status" id="status">Łączenie...</div>
         <div class="bar"><div class="bar-fill" id="bar"></div></div>
       </div>
-      <div class="version-tag" id="tag">EXO LAUNCHER</div>
+      <div class="version-tag" id="tag">BRAK PROFILU</div>
     </footer>
   </div>
 
   <div class="toast" id="toast"></div>
 
 <script>
-  let busy = false;
+  let busy = false;          // trwa instalacja / start gry
+  let gameRunning = false;   // gra działa
+  let profiles = [];
+  let selectedId = null;
+  let settings = {};
+  let identity = null;
+  const LOADER_NAMES = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge' };
+
+  // ----- podstawowe funkcje UI -----
 
   function setStatus(text) { document.getElementById('status').textContent = text; }
 
   function setProgress(pct) {
     document.getElementById('bar').style.width = Math.max(0, Math.min(100, pct)) + '%';
-  }
-
-  function setBusy(b) {
-    busy = b;
-    document.getElementById('play').disabled = b;
-    document.getElementById('nick').disabled = b;
-    document.getElementById('version').disabled = b;
   }
 
   function showToast(text) {
@@ -307,38 +396,70 @@
     showToast.timer = setTimeout(() => t.classList.remove('show'), 4000);
   }
 
+  function fmtTime(seconds) {
+    const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60);
+    return h + ' h ' + m + ' min';
+  }
+
+  function showView(view) {
+    document.getElementById('play-view').hidden = view !== 'play';
+    document.getElementById('profiles-view').hidden = view !== 'profiles';
+    document.getElementById('console-view').hidden = view !== 'console';
+    document.getElementById('settings-view').hidden = view !== 'settings';
+    document.querySelectorAll('.nav-item').forEach(b =>
+      b.classList.toggle('active', b.dataset.view === view));
+  }
+
+  function setIdentity(info) {
+    identity = info;
+    document.getElementById('acc-name').textContent = info ? info.name : '—';
+    document.getElementById('acc-kind').textContent = info
+      ? (info.kind === 'microsoft' ? 'Konto Microsoft' : 'Bez konta') : '';
+  }
+
+  function updatePlayButton() {
+    const selected = profiles.find(p => p.id === selectedId);
+    const btn = document.getElementById('play');
+    btn.disabled = busy || gameRunning || !selected || !identity;
+    document.getElementById('tag').textContent =
+      selected ? selected.name.toUpperCase() : 'BRAK PROFILU';
+  }
+
   function onError(text) {
-    setBusy(false);
+    busy = false;
+    setProgress(0);
     setStatus(text);
     document.getElementById('start-status').textContent = text;
     setStartButtons(true);
     showToast(text);
+    updatePlayButton();
   }
+
+  // ----- ekran startowy i logowanie -----
 
   function setStartButtons(enabled) {
     document.getElementById('btn-offline').disabled = !enabled;
     document.getElementById('btn-ms').disabled = !enabled;
   }
 
-  function hideStart() {
-    document.getElementById('start').classList.add('hidden');
-  }
+  function hideStart() { document.getElementById('start').classList.add('hidden'); }
+  function showStart() { document.getElementById('start').classList.remove('hidden'); }
 
   function enterOffline() {
-    const name = document.getElementById('nick').value.trim();
+    const name = document.getElementById('start-nick').value.trim();
     if (!name) {
-      document.getElementById('start-status').textContent = 'Wpisz nick w panelu, żeby zagrać bez konta.';
-      document.getElementById('nick').focus();
+      document.getElementById('start-status').textContent = 'Wpisz nick, żeby zagrać bez konta.';
+      document.getElementById('start-nick').focus();
+      return;
     }
     pywebview.api.play_offline(name);
   }
 
   function onOfflineReady(name) {
-    document.getElementById('nick').disabled = false;
-    document.getElementById('nick').value = name;
-    document.getElementById('tag').textContent = 'TRYB BEZ KONTA';
+    setIdentity({ name: name, kind: 'offline' });
     hideStart();
-    setStatus('Gotowe do gry (bez konta)');
+    setStatus('Zagrasz jako ' + name + ' (bez konta)');
+    updatePlayButton();
   }
 
   function loginMicrosoft() {
@@ -348,19 +469,31 @@
   }
 
   function onMicrosoftReady(name) {
-    document.getElementById('nick').value = name;
-    document.getElementById('nick').disabled = true;
-    document.getElementById('tag').textContent = 'KONTO: ' + name.toUpperCase();
+    setIdentity({ name: name, kind: 'microsoft' });
     hideStart();
     setStatus('Zalogowano jako ' + name);
+    updatePlayButton();
   }
 
-  function onVersionsLoaded() { refreshVersions(); document.getElementById('play').disabled = false; }
+  function onLogout() {
+    pywebview.api.logout();
+  }
 
-  async function refreshVersions() {
-    const snap = !!settings.show_snapshots;
-    const list = await pywebview.api.get_versions(snap);
-    const sel = document.getElementById('version');
+  function onLoggedOut() {
+    setIdentity(null);
+    setStartButtons(true);
+    document.getElementById('start-status').textContent = '';
+    showStart();
+    updatePlayButton();
+  }
+
+  // ----- wersje Minecrafta -----
+
+  function onVersionsLoaded() { loadMcVersions(); loadProfiles(); }
+
+  async function loadMcVersions() {
+    const list = await pywebview.api.get_versions(!!settings.show_snapshots);
+    const sel = document.getElementById('p-mc');
     const prev = sel.value;
     sel.innerHTML = '';
     list.forEach(v => {
@@ -371,27 +504,141 @@
     if (list.includes(prev)) sel.value = prev;
   }
 
+  function onSnapChange() {
+    settings.show_snapshots = document.getElementById('s-snap').checked;
+    loadMcVersions();
+  }
+
+  // ----- profile -----
+
+  async function loadProfiles() {
+    profiles = await pywebview.api.get_profiles();
+    if (!profiles.find(p => p.id === selectedId)) {
+      selectedId = profiles.length ? profiles[0].id : null;
+    }
+    renderProfiles();
+    updatePlayButton();
+  }
+
+  function profileCard(p, onClick, actions) {
+    const c = document.createElement('div');
+    c.className = 'pcard' + (p.id === selectedId ? ' selected' : '');
+    const name = document.createElement('div');
+    name.className = 'pc-name';
+    name.textContent = p.name;
+    const meta = document.createElement('div');
+    meta.className = 'pc-meta';
+    meta.textContent = p.mc_version + ' · ' + LOADER_NAMES[p.loader] + ' · ' +
+                       fmtTime(p.playtime_s || 0);
+    c.appendChild(name);
+    c.appendChild(meta);
+    if (p.server || p.world) {
+      const qp = document.createElement('div');
+      qp.className = 'pc-meta';
+      qp.textContent = 'Quick Play: ' + (p.server || p.world);
+      c.appendChild(qp);
+    }
+    if (onClick) c.onclick = onClick;
+    if (actions) {
+      const row = document.createElement('div');
+      row.className = 'pc-actions';
+      row.appendChild(actions);
+      c.appendChild(row);
+    }
+    return c;
+  }
+
+  function renderProfiles() {
+    const play = document.getElementById('profile-list');
+    const mgmt = document.getElementById('profiles-list');
+    play.innerHTML = '';
+    mgmt.innerHTML = '';
+
+    if (!profiles.length) {
+      play.innerHTML = '<div class="empty">Brak profili. Dodaj pierwszy w zakładce Profile.</div>';
+    }
+    profiles.forEach(p => {
+      play.appendChild(profileCard(p, () => { selectedId = p.id; renderProfiles(); updatePlayButton(); }, null));
+
+      const del = document.createElement('button');
+      del.className = 'btn ghost small';
+      del.textContent = 'USUŃ';
+      del.onclick = (e) => { e.stopPropagation(); deleteProfile(p.id); };
+      mgmt.appendChild(profileCard(p, null, del));
+    });
+  }
+
+  async function createProfile() {
+    const data = {
+      name: document.getElementById('p-name').value,
+      mc_version: document.getElementById('p-mc').value,
+      loader: document.getElementById('p-loader').value,
+      server: document.getElementById('p-server').value,
+      world: document.getElementById('p-world').value,
+    };
+    if (!data.mc_version) { showToast('Wybierz wersję Minecrafta.'); return; }
+    profiles = await pywebview.api.create_profile(data);
+    selectedId = profiles[profiles.length - 1].id;
+    document.getElementById('p-name').value = '';
+    document.getElementById('p-server').value = '';
+    document.getElementById('p-world').value = '';
+    renderProfiles();
+    updatePlayButton();
+    showToast('Profil utworzony');
+  }
+
+  async function deleteProfile(pid) {
+    profiles = await pywebview.api.delete_profile(pid);
+    if (selectedId === pid) selectedId = profiles.length ? profiles[0].id : null;
+    renderProfiles();
+    updatePlayButton();
+    showToast('Profil usunięty (pliki gry zostają na dysku)');
+  }
+
+  // ----- granie -----
+
   function onPlay() {
-    if (busy) return;
-    const name = document.getElementById('nick').value.trim();
-    const ver = document.getElementById('version').value;
-    setBusy(true);
+    if (busy || gameRunning || !selectedId) return;
+    busy = true;
     setProgress(0);
     setStatus('Przygotowanie...');
-    pywebview.api.play(name, ver);
+    updatePlayButton();
+    pywebview.api.play_profile(selectedId).then(ok => {
+      if (!ok) { busy = false; updatePlayButton(); }
+    });
   }
 
-  function onGameStarted() {
-    setBusy(false);
+  function onGameStarted(pid) {
+    busy = false;
+    gameRunning = true;
     setProgress(100);
-    document.getElementById('tag').textContent = 'GRA URUCHOMIONA';
+    updatePlayButton();
   }
 
-  function onQuit() { pywebview.api.quit(); }
-  function onMinimize() { pywebview.api.minimize(); }
+  function onGameExited(code) {
+    busy = false;
+    gameRunning = false;
+    setProgress(0);
+    setStatus(code === 0 ? 'Gra zamknięta' : 'Gra zamknięta (kod ' + code + ')');
+    updatePlayButton();
+    loadProfiles();
+  }
+
+  // ----- konsola -----
+
+  function appendLogs(lines) {
+    const box = document.getElementById('console');
+    const nearBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+    box.textContent += lines.join('\n') + '\n';
+    // ogranicz długość, żeby nie spowalniać interfejsu
+    const max = 200000;
+    if (box.textContent.length > max) box.textContent = box.textContent.slice(-max);
+    if (nearBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  function clearConsole() { document.getElementById('console').textContent = ''; }
 
   // ----- ustawienia -----
-  let settings = {};
 
   function fillSettings() {
     document.getElementById('s-gfs').checked = !!settings.game_fullscreen;
@@ -406,15 +653,8 @@
   }
 
   function updateRamLabel() {
-    const v = document.getElementById('s-ram').value;
-    document.getElementById('s-ram-val').textContent = v + ' MB';
-  }
-
-  function showView(view) {
-    document.getElementById('play-view').hidden = view !== 'play';
-    document.getElementById('settings-view').hidden = view !== 'settings';
-    document.querySelectorAll('.nav-item').forEach(b =>
-      b.classList.toggle('active', b.dataset.view === view));
+    document.getElementById('s-ram-val').textContent =
+      document.getElementById('s-ram').value + ' MB';
   }
 
   async function saveSettings() {
@@ -432,15 +672,46 @@
     };
     settings = await pywebview.api.save_settings(data);
     fillSettings();
-    refreshVersions();
+    loadMcVersions();
     showToast('Ustawienia zapisane');
   }
+
+  // ----- aktualizacje -----
+
+  function checkUpdate() {
+    document.getElementById('update-info').textContent = 'Sprawdzam...';
+    pywebview.api.check_update();
+  }
+
+  function onUpdateInfo(info) {
+    const box = document.getElementById('update-info');
+    if (info.error) {
+      box.textContent = 'Nie udało się sprawdzić aktualizacji (' + info.error + ')';
+      return;
+    }
+    if (info.newer) {
+      box.textContent = 'Dostępna nowa wersja ' + info.latest + ' (masz ' + info.current + ')';
+      showToast('Dostępna nowa wersja ' + info.latest);
+    } else {
+      box.textContent = 'Masz najnowszą wersję (' + info.current + ')';
+    }
+  }
+
+  function openRepo() { pywebview.api.open_repo(); }
+  function onQuit() { pywebview.api.quit(); }
+  function onMinimize() { pywebview.api.minimize(); }
+
+  // ----- start -----
 
   window.addEventListener('pywebviewready', async () => {
     settings = await pywebview.api.get_settings();
     fillSettings();
+    document.getElementById('cur-ver').textContent = '1.0.0';
+    const logs = await pywebview.api.get_log();
+    if (logs.length) appendLogs(logs);
     setStatus('Pobieranie listy wersji...');
     pywebview.api.init();
+    showView('play');
   });
 </script>
 </body>
