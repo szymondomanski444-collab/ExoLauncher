@@ -13,6 +13,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Bump version (+1 patch on every push to main)
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          cur=$(tr -d '[:space:]' < version.txt)
+          IFS=. read -r a b c <<< "$cur"
+          new="$a.$b.$((c+1))"
+          echo "$cur -> $new"
+          echo "$new" > version.txt
+          sed -i "s/^APP_VERSION = \".*\"/APP_VERSION = \"$new\"/" minecraft_launcher.py
+          grep -q "APP_VERSION = \"$new\"" minecraft_launcher.py
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -85,7 +97,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git rm -q --ignore-unmatch ExoLauncher.exe
-          git add ExoLauncher-Setup.exe
+          git add ExoLauncher-Setup.exe version.txt minecraft_launcher.py
           git diff --cached --quiet && exit 0
           git commit -m "Update installer and zip [skip ci]"
           git push

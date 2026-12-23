@@ -29,6 +29,7 @@ import sys
 import threading
 import time
 import shutil
+import tempfile
 import traceback
 import urllib.request
 import uuid
@@ -41,8 +42,8 @@ import webview
 import minecraft_launcher_lib as mll
 
 APP_VERSION = "1.0.0"
-UPDATE_VERSION_URL = "https://raw.githubusercontent.com/szymondomanski444-collab/exolauncher/main/version.txt"
-REPO_URL = "https://github.com/szymondomanski444-collab/ExoLauncher"
+UPDATE_VERSION_URL = "https://raw.githubusercontent.com/szymondomanski444-collab/ExoLauncher/main/version.txt"
+INSTALLER_URL = "https://github.com/szymondomanski444-collab/ExoLauncher/raw/main/ExoLauncher-Setup.exe"
 
 APP_DIR = os.path.join(os.path.expanduser("~"), ".exo_launcher")
 MC_DIR = os.path.join(APP_DIR, "minecraft")          # wspólne wersje i biblioteki
@@ -270,8 +271,20 @@ class Api:
         threading.Thread(target=self._check_update, daemon=True).start()
         return True
 
-    def open_repo(self):
-        webbrowser.open(REPO_URL)
+    def install_update(self):
+        """Pobiera najnowszy instalator i uruchamia go. Potem JS zamyka launcher."""
+        def worker():
+            try:
+                self._status("Pobieram aktualizację...")
+                path = os.path.join(tempfile.gettempdir(), "ExoLauncher-Setup.exe")
+                urllib.request.urlretrieve(INSTALLER_URL, path)
+                subprocess.Popen([path], close_fds=True)
+                self._js("onUpdateReady()")
+            except Exception as e:
+                log.exception("Aktualizacja nie powiodła się")
+                self._error(f"Nie udało się pobrać aktualizacji: {e}")
+
+        threading.Thread(target=worker, daemon=True).start()
         return True
 
     def get_versions(self, snapshots):

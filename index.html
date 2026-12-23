@@ -483,7 +483,7 @@
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn ghost" onclick="checkUpdate()">SPRAWDŹ AKTUALIZACJE</button>
-            <button class="btn ghost" onclick="openRepo()">OTWÓRZ REPOZYTORIUM</button>
+            <button class="btn" onclick="installUpdate()">ZAINSTALUJ AKTUALIZACJĘ</button>
           </div>
         </div>
       </div>
@@ -884,7 +884,15 @@
     showView('play');
   }
 
-  function openRepo() { pywebview.api.open_repo(); }
+  function installUpdate() {
+    setStatus('Pobieram aktualizację...');
+    pywebview.api.install_update();
+  }
+
+  function onUpdateReady() {
+    setStatus('Uruchamiam instalator aktualizacji...');
+    pywebview.api.quit();
+  }
   function onQuit() { pywebview.api.quit(); }
   function onMinimize() { pywebview.api.minimize(); }
 
