@@ -342,6 +342,12 @@
   .fr-empty { color: var(--mute); font-size: 13px; line-height: 1.5; padding: 4px 2px; }
   @media (max-width: 800px) { .friends { display: none; } }
 
+  /* ---------- nazwa konta w prawym górnym rogu ---------- */
+  .top-account { position: absolute; top: 14px; right: 20px; z-index: 5; padding: 6px 14px; border-radius: 999px;
+                 border: 1px solid rgba(255,255,255,.16); background: rgba(0,0,0,.5); font-size: 11px;
+                 letter-spacing: 1.4px; text-transform: uppercase; max-width: 240px; overflow: hidden;
+                 text-overflow: ellipsis; white-space: nowrap; }
+
   /* ---------- wąski ekran ---------- */
   @media (max-width: 800px) {
     .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr 88px; }
@@ -588,6 +594,8 @@
       </div>
     </aside>
 
+    <div class="top-account" id="top-account" hidden></div>
+
     <footer class="bottom">
       <div class="status-box">
         <div class="status" id="status">Łączenie...</div>
@@ -772,6 +780,7 @@
 
   function onLoggedOut() {
     accountNick = null;
+    renderTopAccount();
     setIdentity(null);
     friendsData = null;
     renderFriends();
@@ -788,6 +797,12 @@
   let accMode = 'login';    // formularz konta: 'login' albo 'register'
 
   function isExoAccount() { return !!accountNick; }
+
+  function renderTopAccount() {
+    const el = document.getElementById('top-account');
+    el.textContent = accountNick || '';
+    el.hidden = !accountNick;
+  }
 
   // Ekran startowy: dwa przyciski konta, wybór konta gry, pole nicku offline albo formularz konta.
   const START_PANES = {
@@ -837,6 +852,7 @@
   function onAccountReady(nick, game) {
     document.getElementById('acc-pass').value = '';
     accountNick = nick;
+    renderTopAccount();
     setStartButtons(true);
     renderFriends();
     refreshFriends();
@@ -858,6 +874,7 @@
   function onAccountExpired() {
     showToast('Sesja konta wygasła. Zaloguj się ponownie.');
     accountNick = null;
+    renderTopAccount();
     setIdentity(null);
     friendsData = null;
     renderFriends();
