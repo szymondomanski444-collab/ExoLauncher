@@ -123,7 +123,7 @@ def _watchdog(api):
 MS_CLIENT_ID = ""
 MS_REDIRECT_URI = "https://login.live.com/oauth20_desktop.srf"
 
-LOADERS = ("vanilla", "fabric", "forge", "neoforge")
+LOADERS = ("vanilla", "fabric", "forge", "neoforge", "optifine")
 LOADER_NAMES = {"vanilla": "Vanilla", "fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge"}
 
 DEFAULT_SETTINGS = {
@@ -221,6 +221,7 @@ def clean_profile(data, existing=None):
     p["loader"] = loader if loader in LOADERS else "vanilla"
     p["server"] = str(data.get("server", "")).strip()
     p["world"] = str(data.get("world", "")).strip()
+    p["optifine_jar"] = str(data.get("optifine_jar", "")).strip()   # instalator OptiFine (.jar)
     return p
 
 
@@ -616,6 +617,20 @@ class Api:
             self.account = None
             self._error(f"Logowanie Microsoft nie powiodło się: {e}")
 
+    def pick_optifine_jar(self):
+        """Otwiera wybór instalatora OptiFine (.jar); wynik wraca do JS przez onOptifinePicked."""
+        if self._window is None:
+            return False
+        try:
+            paths = self._window.create_file_dialog(
+                webview.FileDialog.OPEN, allow_multiple=False,
+                file_types=("Instalator OptiFine (*.jar)",))
+        except Exception as e:
+            self._error(f"Nie udało się otworzyć wyboru pliku: {e}")
+            return False
+        self._js(f"onOptifinePicked({json.dumps(paths[0] if paths else '')})")
+        return True
+
     # ----- paczki modów CurseForge -----
 
     def import_pack(self):
@@ -766,6 +781,27 @@ class Api:
 
     # ----- granie -----
 
+    def _ensure_optifine(self, profile, mc, callback):
+        """Instaluje Minecrafta z launchera, a potem uruchamia instalator OptiFine (klika go gracz)."""
+        installed = {v["id"] for v in mll.utils.get_installed_versions(MC_DIR)}
+        if mc not in installed:
+            self._status(f"Instalacja Minecraft {mc}...")
+            mll.install.install_minecraft_version(mc, MC_DIR, callback=callback)
+        launch_id = self._find_launch_id(mc, "optifine")
+        if launch_id is None:
+            jar = profile.get("optifine_jar") or ""
+            if not os.path.isfile(jar):
+                raise RuntimeError("Wybierz instalator OptiFine (.jar) w ustawieniach profilu.")
+            if not os.path.exists(os.path.join(MC_DIR, "launcher_profiles.json")):
+                save_json(os.path.join(MC_DIR, "launcher_profiles.json"), {"profiles": {}})
+            java = load_settings().get("java_path") or bundled_java() or "java"
+            self._status(f"Instalator OptiFine: w oknie wybierz folder {MC_DIR} i kliknij Install")
+            subprocess.run([java, "-jar", jar], cwd=MC_DIR)
+            launch_id = self._find_launch_id(mc, "optifine")
+            if launch_id is None:
+                raise RuntimeError("OptiFine nie został zainstalowany. Uruchom profil ponownie i kliknij Install w instalatorze.")
+        return launch_id
+
     def play_profile(self, pid):
         if self.account is None and not self.offline_name:
             self._error("Zaloguj się albo wybierz grę bez konta.")
@@ -789,6 +825,8 @@ class Api:
                          and i.endswith("-" + mc_version)), None)
         if loader == "forge":
             return next((i for i in ids if i.startswith(mc_version + "-forge")), None)
+        if loader == "optifine":
+            return next((i for i in ids if i.startswith(mc_version + "-OptiFine")), None)
         return None
 
     def _install_and_launch(self, profile):
@@ -804,7 +842,9 @@ class Api:
                 "setProgress": lambda v: self._progress(int(v * 100 / state["max"])),
             }
 
-            if loader == "neoforge":
+            if loader == "optifine":
+                launch_id = self._ensure_optifine(profile, mc, callback)
+            elif loader == "neoforge":
                 launch_id = self._ensure_neoforge(profile, mc, callback)
             else:
                 launch_id = self._find_launch_id(mc, loader)

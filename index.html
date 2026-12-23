@@ -348,6 +348,8 @@
                  letter-spacing: 1.4px; text-transform: uppercase; max-width: 240px; overflow: hidden;
                  text-overflow: ellipsis; white-space: nowrap; }
 
+  #p-optifine-field[hidden] { display: none; }
+
   /* ---------- wąski ekran ---------- */
   @media (max-width: 800px) {
     .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr 88px; }
@@ -477,11 +479,12 @@
           </div>
           <div class="field">
             <label for="p-loader">Loader</label>
-            <select id="p-loader">
+            <select id="p-loader" onchange="onLoaderChange()">
               <option value="vanilla">Vanilla</option>
               <option value="fabric">Fabric</option>
               <option value="forge">Forge</option>
               <option value="neoforge">NeoForge</option>
+              <option value="optifine">OptiFine</option>
             </select>
           </div>
           <div class="field">
@@ -491,6 +494,12 @@
           <div class="field">
             <label for="p-world">Quick Play: świat (opcjonalnie)</label>
             <input id="p-world" placeholder="nazwa zapisu" autocomplete="off">
+          </div>
+          <div class="field" id="p-optifine-field" hidden>
+            <label>Instalator OptiFine (.jar) dla tej wersji Minecrafta</label>
+            <button class="btn small" onclick="pickOptifine()">WYBIERZ PLIK .JAR</button>
+            <div class="sc-empty" id="p-optifine-name">Nie wybrano pliku.</div>
+            <input type="hidden" id="p-optifine">
           </div>
           <button class="btn" onclick="createProfile()">UTWÓRZ PROFIL</button>
         </div>
@@ -614,7 +623,7 @@
   let selectedId = null;
   let settings = {};
   let identity = null;
-  const LOADER_NAMES = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' };
+  const LOADER_NAMES = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', optifine: 'OptiFine' };
 
   // ----- podstawowe funkcje UI -----
 
@@ -1075,6 +1084,18 @@
     showToast(info.left ? 'Nadal brakuje modów: ' + info.left : 'Wszystkie mody pobrane');
   }
 
+  function onLoaderChange() {
+    const isOpti = document.getElementById('p-loader').value === 'optifine';
+    document.getElementById('p-optifine-field').hidden = !isOpti;
+  }
+
+  function pickOptifine() { pywebview.api.pick_optifine_jar(); }
+
+  function onOptifinePicked(path) {
+    document.getElementById('p-optifine').value = path || '';
+    document.getElementById('p-optifine-name').textContent = path ? path.split(/[\\/]/).pop() : 'Nie wybrano pliku.';
+  }
+
   async function createProfile() {
     const data = {
       name: document.getElementById('p-name').value,
@@ -1082,6 +1103,7 @@
       loader: document.getElementById('p-loader').value,
       server: document.getElementById('p-server').value,
       world: document.getElementById('p-world').value,
+      optifine_jar: document.getElementById('p-optifine').value,
     };
     if (!data.mc_version) { showToast('Wybierz wersję Minecrafta.'); return; }
     profiles = await pywebview.api.create_profile(data);
@@ -1089,6 +1111,8 @@
     document.getElementById('p-name').value = '';
     document.getElementById('p-server').value = '';
     document.getElementById('p-world').value = '';
+    document.getElementById('p-optifine').value = '';
+    document.getElementById('p-optifine-name').textContent = 'Nie wybrano pliku.';
     renderProfiles();
     updatePlayButton();
     showToast('Profil utworzony');
