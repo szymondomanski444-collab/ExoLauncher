@@ -64,6 +64,46 @@ def _log_uncaught(exc_type, exc, tb):
 sys.excepthook = _log_uncaught
 threading.excepthook = lambda args: _log_uncaught(args.exc_type, args.exc_value, args.exc_traceback)
 
+# Zapis stosu przy natywnym crashu (np. w WebView2/WinForms).
+import faulthandler
+_fault_fh = open(LOG_FILE, "a", encoding="utf-8")
+faulthandler.enable(file=_fault_fh, all_threads=True)
+
+
+def _dump_all_stacks(reason):
+    frames = sys._current_frames()
+    names = {t.ident: t.name for t in threading.enumerate()}
+    parts = [f"--- {reason} ---"]
+    for tid, frame in frames.items():
+        parts.append(f"Wątek {names.get(tid, tid)}:")
+        parts.append("".join(traceback.format_stack(frame)))
+    log.error("\n".join(parts))
+
+
+def _watchdog(window):
+    """Co kilka sekund sprawdza, czy okno odpowiada. Jeśli nie, zapisuje stosy wątków."""
+    time.sleep(5)
+    reported = False
+    while True:
+        answered = threading.Event()
+
+        def ping():
+            try:
+                window.evaluate_js("1")
+                answered.set()
+            except Exception:
+                answered.set()  # okno zamknięte: nie zgłaszamy zawieszenia
+
+        threading.Thread(target=ping, daemon=True).start()
+        if answered.wait(5):
+            if reported:
+                log.info("Okno znów odpowiada.")
+            reported = False
+        elif not reported:
+            reported = True
+            _dump_all_stacks("UI nie odpowiada od 5 s")
+        time.sleep(3)
+
 # ID aplikacji Azure do logowania Microsoft (patrz instrukcja w rozmowie).
 MS_CLIENT_ID = ""
 MS_REDIRECT_URI = "https://login.live.com/oauth20_desktop.srf"
@@ -669,7 +709,7 @@ def main():
     if load_settings()["launcher_fullscreen"]:
         api.launcher_fs = True
         window.toggle_fullscreen()
-    webview.start()
+    webview.start(_watchdog, window)
 
 
 if __name__ == "__main__":
