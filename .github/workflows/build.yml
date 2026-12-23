@@ -39,15 +39,12 @@ jobs:
           Set-AuthenticodeSignature -FilePath "dist/ExoLauncher/ExoLauncher.exe" -Certificate $cert -HashAlgorithm SHA256 -TimestampServer "http://timestamp.digicert.com"
           Remove-Item $pfx
 
-      - name: Install Inno Setup
+      - name: Zip app folder
         shell: pwsh
-        run: choco install innosetup -y --no-progress
+        run: Compress-Archive -Path dist/ExoLauncher -DestinationPath dist/ExoLauncher.zip
 
-      - name: Build installer
-        shell: pwsh
-        run: |
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" ExoLauncher.iss
-          if ($LASTEXITCODE -ne 0) { throw "Budowanie instalatora nie powiodło się." }
+      - name: Build installer (ExoLauncher-Setup.exe)
+        run: python -m PyInstaller --onefile --windowed --name ExoLauncher-Setup --version-file version_info.txt --add-data "dist/ExoLauncher.zip;." --add-data "exo_logo.png;." installer/installer.py
 
       - name: Sign installer (only when certificate secrets are set)
         shell: pwsh
@@ -61,10 +58,6 @@ jobs:
           $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $env:CERT_PASSWORD)
           Set-AuthenticodeSignature -FilePath "dist/ExoLauncher-Setup.exe" -Certificate $cert -HashAlgorithm SHA256 -TimestampServer "http://timestamp.digicert.com"
           Remove-Item $pfx
-
-      - name: Zip app folder
-        shell: pwsh
-        run: Compress-Archive -Path dist/ExoLauncher -DestinationPath dist/ExoLauncher.zip
 
       - uses: actions/upload-artifact@v4
         with:
