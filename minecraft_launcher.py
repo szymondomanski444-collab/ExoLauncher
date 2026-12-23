@@ -2,11 +2,13 @@
 ExoLauncher - launcher Minecraft (Java Edition).
 
 Interfejs jest w HTML/CSS (index.html), a logika w Pythonie.
-Okno otwiera się na pełnym ekranie dzięki pywebview.
+Okno działa w trybie bez ramki z własnym paskiem tytułu.
 
 Logowanie:
   - bez konta (non-premium): wystarczy nick, UUID jest generowane lokalnie,
   - przez Microsoft (premium): wymaga ID aplikacji z Azure, patrz MS_CLIENT_ID.
+
+Ustawienia zapisywane są w ~/.exo_launcher/settings.json.
 
 Wymagania:
     pip install -r requirements.txt
@@ -19,6 +21,7 @@ Uruchomienie:
 import json
 import logging
 import os
+import shlex
 import subprocess
 import sys
 import threading
@@ -32,6 +35,7 @@ import minecraft_launcher_lib as mll
 APP_DIR = os.path.join(os.path.expanduser("~"), ".exo_launcher")
 MC_DIR = os.path.join(APP_DIR, "minecraft")
 LOG_FILE = os.path.join(APP_DIR, "launcher.log")
+SETTINGS_FILE = os.path.join(APP_DIR, "settings.json")
 
 os.makedirs(APP_DIR, exist_ok=True)
 logging.basicConfig(filename=LOG_FILE, level=logging.INFO,
@@ -51,6 +55,43 @@ threading.excepthook = lambda args: _log_uncaught(args.exc_type, args.exc_value,
 MS_CLIENT_ID = ""
 MS_REDIRECT_URI = "https://login.live.com/oauth20_desktop.srf"
 
+DEFAULT_SETTINGS = {
+    "game_fullscreen": False,
+    "game_width": 1280,
+    "game_height": 720,
+    "ram_mb": 4096,
+    "java_path": "",
+    "jvm_args": "",
+    "launcher_fullscreen": False,
+    "show_snapshots": False,
+    "close_on_play": False,
+}
+
+
+def load_settings():
+    settings = dict(DEFAULT_SETTINGS)
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            settings.update(json.load(f))
+    except (OSError, ValueError):
+        pass  # brak pliku albo uszkodzony - używamy domyślnych
+    return settings
+
+
+def clean_settings(data):
+    """Sprawdza i normalizuje wartości z interfejsu."""
+    s = dict(DEFAULT_SETTINGS)
+    s["game_fullscreen"] = bool(data.get("game_fullscreen"))
+    s["launcher_fullscreen"] = bool(data.get("launcher_fullscreen"))
+    s["show_snapshots"] = bool(data.get("show_snapshots"))
+    s["close_on_play"] = bool(data.get("close_on_play"))
+    s["game_width"] = max(640, min(7680, int(data.get("game_width", 1280))))
+    s["game_height"] = max(480, min(4320, int(data.get("game_height", 720))))
+    s["ram_mb"] = max(1024, min(32768, int(data.get("ram_mb", 4096))))
+    s["java_path"] = str(data.get("java_path", "")).strip()
+    s["jvm_args"] = str(data.get("jvm_args", "")).strip()
+    return s
+
 
 def resource_path(name):
     """Ścieżka do pliku dołączonego do programu (działa też w exe z PyInstaller)."""
@@ -65,6 +106,7 @@ class Api:
         self.window = None
         self.versions = []
         self.account = None  # dane konta Microsoft po zalogowaniu
+        self.launcher_fs = False
 
     # ----- pomocnicze wywołania do JS -----
 
@@ -108,6 +150,26 @@ class Api:
         if snapshots:
             allowed.add("snapshot")
         return [v["id"] for v in self.versions if v["type"] in allowed]
+
+    def get_settings(self):
+        return load_settings()
+
+    def save_settings(self, data):
+        try:
+            settings = clean_settings(data)
+        except (TypeError, ValueError) as e:
+            self._error(f"Nieprawidłowe ustawienia: {e}")
+            return load_settings()
+
+        with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(settings, f, indent=2, ensure_ascii=False)
+
+        if self.window is not None and settings["launcher_fullscreen"] != self.launcher_fs:
+            self.window.toggle_fullscreen()
+            self.launcher_fs = settings["launcher_fullscreen"]
+
+        log.info("Zapisano ustawienia: %s", settings)
+        return settings
 
     def play_offline(self, name):
         """Tryb bez konta: nick wpisany przez gracza."""
@@ -158,9 +220,8 @@ class Api:
 
     def _microsoft_flow(self):
         try:
-            state = mll.microsoft_account.get_secure_login_data(
+            login_url, state, code_verifier = mll.microsoft_account.get_secure_login_data(
                 MS_CLIENT_ID, MS_REDIRECT_URI, None)
-            login_url, state, code_verifier = state
 
             auth_win = webview.create_window(
                 "Logowanie Microsoft", login_url, width=520, height=680)
@@ -198,6 +259,8 @@ class Api:
 
     def _install_and_launch(self, version, name):
         try:
+            settings = load_settings()
+
             installed = {v["id"] for v in mll.utils.get_installed_versions(MC_DIR)}
             if version not in installed:
                 state = {"max": 100}
@@ -231,12 +294,31 @@ class Api:
                     "token": "",
                 }
 
+            ram = settings["ram_mb"]
+            jvm = [f"-Xmx{ram}M", f"-Xms{min(ram, 1024)}M"]
+            if settings["jvm_args"]:
+                jvm += shlex.split(settings["jvm_args"])
+            options["jvmArguments"] = jvm
+            options["resolutionWidth"] = str(settings["game_width"])
+            options["resolutionHeight"] = str(settings["game_height"])
+            if settings["java_path"]:
+                options["executablePath"] = settings["java_path"]
+
             command = mll.command.get_minecraft_command(version, MC_DIR, options)
+            if settings["game_fullscreen"]:
+                command.append("--fullscreen")
+
             subprocess.Popen(command, cwd=MC_DIR)
+            log.info("Uruchomiono grę %s, RAM=%s MB", version, ram)
+
             self._progress(100)
             self._status(f"Uruchomiono Minecraft {version}")
             self._js("onGameStarted()")
+
+            if settings["close_on_play"]:
+                self.quit()
         except Exception as e:
+            log.exception("Start gry")
             self._error(f"Błąd: {e}")
 
 
@@ -254,6 +336,9 @@ def main():
         min_size=(900, 600),
     )
     api.window = window
+    if load_settings()["launcher_fullscreen"]:
+        api.launcher_fs = True
+        window.toggle_fullscreen()
     webview.start()
 
 

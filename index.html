@@ -212,14 +212,15 @@
         GRAJ
       </button>
       <nav>
-        <button class="nav-item active">Graj</button>
-        <button class="nav-item">Ustawienia</button>
+        <button class="nav-item active" data-view="play" onclick="showView('play')">Graj</button>
+        <button class="nav-item" data-view="settings" onclick="showView('settings')">Ustawienia</button>
       </nav>
       <div class="spacer"></div>
       <button class="quit" onclick="onQuit()">WYJDŹ</button>
     </aside>
 
     <main>
+      <div id="play-view">
       <div class="hero-title">MINECRAFT</div>
       <div class="hero-sub">Jeden przycisk. Cała reszta dzieje się sama.</div>
 
@@ -232,10 +233,42 @@
           <label for="version">Wersja</label>
           <select id="version"><option>Pobieranie listy...</option></select>
         </div>
-        <label class="toggle">
-          <input type="checkbox" id="snap" onchange="refreshVersions()">
-          Pokaż snapshoty
-        </label>
+      </div>
+      </div>
+
+      <div id="settings-view" hidden>
+        <div class="hero-title" style="font-size:44px">USTAWIENIA</div>
+        <div class="panel">
+          <label class="toggle"><input type="checkbox" id="s-gfs"> Pełny ekran gry</label>
+          <div class="field">
+            <label for="s-res">Rozdzielczość gry</label>
+            <select id="s-res">
+              <option value="1280x720">1280 × 720</option>
+              <option value="1366x768">1366 × 768</option>
+              <option value="1600x900">1600 × 900</option>
+              <option value="1920x1080">1920 × 1080</option>
+              <option value="2560x1440">2560 × 1440</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="s-ram">Przydzielony RAM <span id="s-ram-val" style="text-transform:none;color:#fff"></span></label>
+            <input type="range" id="s-ram" min="1024" max="16384" step="512" oninput="updateRamLabel()">
+          </div>
+          <div class="field">
+            <label for="s-java">Ścieżka do Javy (puste = automatycznie)</label>
+            <input id="s-java" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="s-jvm">Dodatkowe argumenty JVM</label>
+            <input id="s-jvm" placeholder="np. -XX:+UseG1GC" autocomplete="off">
+          </div>
+          <label class="toggle"><input type="checkbox" id="s-lfs"> Pełny ekran launchera</label>
+          <label class="toggle"><input type="checkbox" id="s-snap"> Pokaż snapshoty</label>
+          <label class="toggle"><input type="checkbox" id="s-close"> Zamknij launcher po uruchomieniu gry</label>
+          <button class="start-btn primary" style="width:100%;padding:14px" onclick="saveSettings()">
+            <span class="start-btn-title">ZAPISZ</span>
+          </button>
+        </div>
       </div>
     </main>
 
@@ -325,7 +358,7 @@
   function onVersionsLoaded() { refreshVersions(); document.getElementById('play').disabled = false; }
 
   async function refreshVersions() {
-    const snap = document.getElementById('snap').checked;
+    const snap = !!settings.show_snapshots;
     const list = await pywebview.api.get_versions(snap);
     const sel = document.getElementById('version');
     const prev = sel.value;
@@ -357,7 +390,55 @@
   function onQuit() { pywebview.api.quit(); }
   function onMinimize() { pywebview.api.minimize(); }
 
-  window.addEventListener('pywebviewready', () => {
+  // ----- ustawienia -----
+  let settings = {};
+
+  function fillSettings() {
+    document.getElementById('s-gfs').checked = !!settings.game_fullscreen;
+    document.getElementById('s-res').value = settings.game_width + 'x' + settings.game_height;
+    document.getElementById('s-ram').value = settings.ram_mb;
+    updateRamLabel();
+    document.getElementById('s-java').value = settings.java_path || '';
+    document.getElementById('s-jvm').value = settings.jvm_args || '';
+    document.getElementById('s-lfs').checked = !!settings.launcher_fullscreen;
+    document.getElementById('s-snap').checked = !!settings.show_snapshots;
+    document.getElementById('s-close').checked = !!settings.close_on_play;
+  }
+
+  function updateRamLabel() {
+    const v = document.getElementById('s-ram').value;
+    document.getElementById('s-ram-val').textContent = v + ' MB';
+  }
+
+  function showView(view) {
+    document.getElementById('play-view').hidden = view !== 'play';
+    document.getElementById('settings-view').hidden = view !== 'settings';
+    document.querySelectorAll('.nav-item').forEach(b =>
+      b.classList.toggle('active', b.dataset.view === view));
+  }
+
+  async function saveSettings() {
+    const [w, h] = document.getElementById('s-res').value.split('x').map(Number);
+    const data = {
+      game_fullscreen: document.getElementById('s-gfs').checked,
+      game_width: w,
+      game_height: h,
+      ram_mb: Number(document.getElementById('s-ram').value),
+      java_path: document.getElementById('s-java').value.trim(),
+      jvm_args: document.getElementById('s-jvm').value.trim(),
+      launcher_fullscreen: document.getElementById('s-lfs').checked,
+      show_snapshots: document.getElementById('s-snap').checked,
+      close_on_play: document.getElementById('s-close').checked,
+    };
+    settings = await pywebview.api.save_settings(data);
+    fillSettings();
+    refreshVersions();
+    showToast('Ustawienia zapisane');
+  }
+
+  window.addEventListener('pywebviewready', async () => {
+    settings = await pywebview.api.get_settings();
+    fillSettings();
     setStatus('Pobieranie listy wersji...');
     pywebview.api.init();
   });
