@@ -28,12 +28,14 @@ import subprocess
 import sys
 import threading
 import time
+import shutil
 import traceback
 import urllib.request
 import uuid
 import webbrowser
+import zipfile
 from datetime import datetime
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote
 
 import webview
 import minecraft_launcher_lib as mll
@@ -66,8 +68,8 @@ threading.excepthook = lambda args: _log_uncaught(args.exc_type, args.exc_value,
 MS_CLIENT_ID = ""
 MS_REDIRECT_URI = "https://login.live.com/oauth20_desktop.srf"
 
-LOADERS = ("vanilla", "fabric", "forge")
-LOADER_NAMES = {"vanilla": "Vanilla", "fabric": "Fabric", "forge": "Forge"}
+LOADERS = ("vanilla", "fabric", "forge", "neoforge")
+LOADER_NAMES = {"vanilla": "Vanilla", "fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge"}
 
 DEFAULT_SETTINGS = {
     "game_fullscreen": False,
@@ -79,6 +81,7 @@ DEFAULT_SETTINGS = {
     "launcher_fullscreen": False,
     "show_snapshots": False,
     "close_on_play": False,
+    "curseforge_key": "",
 }
 
 
@@ -114,7 +117,16 @@ def clean_settings(data):
     s["ram_mb"] = max(1024, min(32768, int(data.get("ram_mb", 4096))))
     s["java_path"] = str(data.get("java_path", "")).strip()
     s["jvm_args"] = str(data.get("jvm_args", "")).strip()
+    s["curseforge_key"] = str(data.get("curseforge_key", "")).strip()
     return s
+
+
+def curseforge_download_url(key, project_id, file_id):
+    """Zwraca bezpośredni link do pliku moda albo None, gdy autor wyłączył pobieranie."""
+    url = f"https://api.curseforge.com/v1/mods/{project_id}/files/{file_id}/download-url"
+    req = urllib.request.Request(url, headers={"x-api-key": key, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read()).get("data")
 
 
 def load_profiles():
@@ -352,6 +364,97 @@ class Api:
             self.account = None
             self._error(f"Logowanie Microsoft nie powiodło się: {e}")
 
+    # ----- paczki modów CurseForge -----
+
+    def import_pack(self):
+        """Otwiera wybór pliku paczki (.zip) i importuje ją w tle."""
+        if self.window is None:
+            return False
+        try:
+            paths = self.window.create_file_dialog(
+                webview.OPEN_DIALOG, allow_multiple=False,
+                file_types=("Paczka modów CurseForge (*.zip)",))
+        except Exception as e:
+            self._error(f"Nie udało się otworzyć wyboru pliku: {e}")
+            return False
+        if not paths:
+            return False
+        threading.Thread(target=self._import_pack_worker, args=(paths[0],), daemon=True).start()
+        return True
+
+    def _import_pack_worker(self, zip_path):
+        try:
+            self._status("Import paczki modów...")
+            with zipfile.ZipFile(zip_path) as z:
+                manifest = json.loads(z.read("manifest.json"))
+                mc = manifest["minecraft"]["version"]
+                loader_id = manifest["minecraft"]["modLoaders"][0]["id"]  # np. neoforge-21.1.265
+                loader, _, loader_version = loader_id.partition("-")
+                if loader not in LOADERS:
+                    raise RuntimeError(f"Nieobsługiwany loader w paczce: {loader}")
+
+                self.create_profile({"name": manifest.get("name", "Paczka"),
+                                     "mc_version": mc, "loader": loader})
+                profiles = load_profiles()
+                profile = profiles[-1]
+                profile["loader_version"] = loader_version
+                save_profiles(profiles)
+                game_dir = profile["game_dir"]
+
+                # pliki z paczki (konfiguracje, mody dołączone do paczki itd.)
+                prefix = manifest.get("overrides", "overrides") + "/"
+                for info in z.infolist():
+                    if info.is_dir() or not info.filename.startswith(prefix):
+                        continue
+                    dest = os.path.join(game_dir, *info.filename[len(prefix):].split("/"))
+                    os.makedirs(os.path.dirname(dest), exist_ok=True)
+                    with z.open(info) as src, open(dest, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+
+            # mody z listy CurseForge
+            mods_dir = os.path.join(game_dir, "mods")
+            os.makedirs(mods_dir, exist_ok=True)
+            key = load_settings().get("curseforge_key", "")
+            files = manifest.get("files", [])
+            missing = []
+            for i, f in enumerate(files, 1):
+                self._status(f"Pobieranie modów: {i}/{len(files)}")
+                self._progress(int(i * 100 / len(files)))
+                url = None
+                if key:
+                    try:
+                        url = curseforge_download_url(key, f["projectID"], f["fileID"])
+                    except Exception as e:
+                        log.warning("Nie udało się pobrać linku do moda %s: %s", f, e)
+                if not url:
+                    missing.append(f)
+                    continue
+                name = unquote(url.rsplit("/", 1)[-1])
+                urllib.request.urlretrieve(url, os.path.join(mods_dir, name))
+
+            if missing:
+                with open(os.path.join(game_dir, "BRAKUJACE_MODY.txt"), "w", encoding="utf-8") as f:
+                    for m in missing:
+                        f.write(f"projectID {m['projectID']} fileID {m['fileID']}\n")
+
+            self._progress(100)
+            self._status(f"Zaimportowano paczkę: {manifest.get('name', '')}")
+            self._js(f"onPackImported({json.dumps({'name': manifest.get('name', ''), 'missing': len(missing), 'total': len(files), 'hasKey': bool(key)})})")
+        except Exception as e:
+            log.exception("Import paczki")
+            self._error(f"Import paczki nie powiódł się: {e}")
+
+    def _ensure_neoforge(self, profile, mc, callback):
+        ldr = mll.mod_loader.get_mod_loader("neoforge")
+        lv = profile.get("loader_version") or ldr.get_latest_loader_version(mc)
+        expected = ldr.get_installed_version(mc, lv)
+        installed = {v["id"] for v in mll.utils.get_installed_versions(MC_DIR)}
+        if expected not in installed:
+            self._status(f"Instalacja {mc} + NeoForge {lv}...")
+            mll.install.install_minecraft_version(mc, MC_DIR, callback=callback)
+            expected = ldr.install(mc, MC_DIR, loader_version=lv, callback=callback)
+        return expected
+
     # ----- granie -----
 
     def play_profile(self, pid):
@@ -392,7 +495,10 @@ class Api:
                 "setProgress": lambda v: self._progress(int(v * 100 / state["max"])),
             }
 
-            launch_id = self._find_launch_id(mc, loader)
+            if loader == "neoforge":
+                launch_id = self._ensure_neoforge(profile, mc, callback)
+            else:
+                launch_id = self._find_launch_id(mc, loader)
             if launch_id is None:
                 self._status(f"Instalacja {mc} ({LOADER_NAMES[loader]})...")
                 mll.install.install_minecraft_version(mc, MC_DIR, callback=callback)

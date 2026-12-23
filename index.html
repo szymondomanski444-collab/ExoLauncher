@@ -253,6 +253,7 @@
       <nav>
         <button class="nav-item active" data-view="play" onclick="showView('play')">Graj</button>
         <button class="nav-item" data-view="profiles" onclick="showView('profiles')">Profile</button>
+        <button class="nav-item" data-view="mods" onclick="showView('mods')">Mody</button>
         <button class="nav-item" data-view="console" onclick="showView('console')">Konsola</button>
         <button class="nav-item" data-view="settings" onclick="showView('settings')">Ustawienia</button>
       </nav>
@@ -291,6 +292,7 @@
               <option value="vanilla">Vanilla</option>
               <option value="fabric">Fabric</option>
               <option value="forge">Forge</option>
+              <option value="neoforge">NeoForge</option>
             </select>
           </div>
           <div class="field">
@@ -304,6 +306,19 @@
           <button class="btn" onclick="createProfile()">UTWÓRZ PROFIL</button>
         </div>
         <div class="profile-list" id="profiles-list"></div>
+      </div>
+
+      <!-- Mody -->
+      <div id="mods-view" hidden>
+        <div class="hero-title small">MODY</div>
+        <div class="hero-sub">Zaimportuj paczkę modów z CurseForge (plik .zip). Launcher utworzy z niej profil.</div>
+        <div class="panel">
+          <button class="btn" onclick="importPack()">IMPORTUJ PACZKĘ (.zip)</button>
+          <div id="pack-info" style="color:var(--mute);font-size:14px;line-height:1.5">
+            Mody są pobierane z CurseForge, więc w ustawieniach musi być klucz API.
+            Mody, których autor nie udostępnił do pobierania, zostaną zapisane w pliku BRAKUJACE_MODY.txt w folderze profilu.
+          </div>
+        </div>
       </div>
 
       <!-- Konsola -->
@@ -342,6 +357,10 @@
           <div class="field">
             <label for="s-jvm">Dodatkowe argumenty JVM</label>
             <input id="s-jvm" placeholder="np. -XX:+UseG1GC" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="s-cf">Klucz API CurseForge (do pobierania modów)</label>
+            <input id="s-cf" autocomplete="off" placeholder="wklej klucz z console.curseforge.com">
           </div>
           <label class="toggle"><input type="checkbox" id="s-lfs"> Pełny ekran launchera</label>
           <label class="toggle"><input type="checkbox" id="s-snap" onchange="onSnapChange()"> Pokaż snapshoty</label>
@@ -405,6 +424,7 @@
   function showView(view) {
     document.getElementById('play-view').hidden = view !== 'play';
     document.getElementById('profiles-view').hidden = view !== 'profiles';
+    document.getElementById('mods-view').hidden = view !== 'mods';
     document.getElementById('console-view').hidden = view !== 'console';
     document.getElementById('settings-view').hidden = view !== 'settings';
     document.querySelectorAll('.nav-item').forEach(b =>
@@ -666,6 +686,7 @@
     document.getElementById('s-lfs').checked = !!settings.launcher_fullscreen;
     document.getElementById('s-snap').checked = !!settings.show_snapshots;
     document.getElementById('s-close').checked = !!settings.close_on_play;
+    document.getElementById('s-cf').value = settings.curseforge_key || '';
   }
 
   function updateRamLabel() {
@@ -685,6 +706,7 @@
       launcher_fullscreen: document.getElementById('s-lfs').checked,
       show_snapshots: document.getElementById('s-snap').checked,
       close_on_play: document.getElementById('s-close').checked,
+      curseforge_key: document.getElementById('s-cf').value.trim(),
     };
     settings = await pywebview.api.save_settings(data);
     fillSettings();
@@ -711,6 +733,20 @@
     } else {
       box.textContent = 'Masz najnowszą wersję (' + info.current + ')';
     }
+  }
+
+  function importPack() {
+    pywebview.api.import_pack();
+  }
+
+  function onPackImported(info) {
+    const extra = info.hasKey
+      ? (info.missing ? ' Brakuje ' + info.missing + ' z ' + info.total + ' modów (lista w BRAKUJACE_MODY.txt).' : '')
+      : ' Nie podano klucza CurseForge, więc mody nie zostały pobrane.';
+    document.getElementById('pack-info').textContent = 'Zaimportowano: ' + info.name + '.' + extra;
+    showToast('Paczka zaimportowana: ' + info.name);
+    loadProfiles();
+    showView('play');
   }
 
   function openRepo() { pywebview.api.open_repo(); }
