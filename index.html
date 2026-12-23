@@ -198,6 +198,27 @@
   .empty { color: var(--mute); margin-top: 30px; font-size: 14px; padding: 24px; border: 1px dashed var(--line-hi);
            border-radius: var(--radius); max-width: 520px; }
 
+  /* ---------- ekran Graj: nagłówek i panele ---------- */
+  .hero { position: relative; overflow: hidden; padding: 30px 32px; border-radius: 18px;
+          border: 1px solid var(--line);
+          background: linear-gradient(120deg, rgba(255,255,255,.09), rgba(0,0,0,.25)), var(--surface); }
+  .hero-mark { position: absolute; right: -40px; top: 50%; transform: translateY(-50%);
+               width: 340px; height: auto; opacity: .08; pointer-events: none; }
+  .hero-kicker { font-size: 11px; letter-spacing: 2px; color: var(--mute); text-transform: uppercase; margin-bottom: 10px; }
+  .play-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;
+               margin-top: 22px; max-width: 880px; }
+  .sc-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+              padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; }
+  .sc-label { font-size: 11px; letter-spacing: 1.6px; color: var(--mute); }
+  .sc-name { font-size: 22px; font-weight: 800; letter-spacing: .3px; }
+  .sc-empty { color: var(--mute); font-size: 14px; line-height: 1.5; }
+  .sc-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 7px 0;
+            border-bottom: 1px solid var(--line); }
+  .sc-row:last-child { border-bottom: none; }
+  .sc-k { color: var(--mute); flex: none; }
+  .sc-v { color: var(--text); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sc-panel .btn { align-self: flex-start; margin-top: 4px; }
+
   /* ---------- konsola ---------- */
   .console { margin-top: 26px; height: 60vh; background: rgba(0,0,0,.7); border: 1px solid var(--line);
              border-radius: var(--radius); padding: 16px; overflow: auto; font-family: Consolas, monospace;
@@ -383,8 +404,16 @@
     <main>
       <!-- Graj -->
       <div id="play-view">
-        <div class="hero-title">GRAJ</div>
-        <div class="hero-sub">Wybierz profil i kliknij GRAJ.</div>
+        <section class="hero">
+          <img class="hero-mark" src="exo_logo_alpha.png" alt="">
+          <div class="hero-kicker">ExoLauncher · Minecraft</div>
+          <div class="hero-title">GRAJ</div>
+          <div class="hero-sub">Wybierz profil i kliknij GRAJ w pasku bocznym.</div>
+        </section>
+        <div class="play-grid">
+          <div class="sc-panel" id="selected-card"></div>
+          <div class="sc-panel" id="status-card"></div>
+        </div>
         <div class="profile-list" id="profile-list"></div>
       </div>
 
@@ -521,7 +550,7 @@
   let selectedId = null;
   let settings = {};
   let identity = null;
-  const LOADER_NAMES = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge' };
+  const LOADER_NAMES = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' };
 
   // ----- podstawowe funkcje UI -----
 
@@ -568,6 +597,61 @@
     btn.disabled = busy || gameRunning || !selected || !identity;
     document.getElementById('tag').textContent =
       selected ? selected.name.toUpperCase() : 'BRAK PROFILU';
+    renderPlayPanels();
+  }
+
+  function panelRow(label, value) {
+    const row = document.createElement('div');
+    row.className = 'sc-row';
+    const k = document.createElement('span');
+    k.className = 'sc-k';
+    k.textContent = label;
+    const v = document.createElement('span');
+    v.className = 'sc-v';
+    v.textContent = value;
+    row.append(k, v);
+    return row;
+  }
+
+  function renderPlayPanels() {
+    const sel = profiles.find(p => p.id === selectedId);
+    const card = document.getElementById('selected-card');
+    const label = document.createElement('div');
+    label.className = 'sc-label';
+    label.textContent = 'WYBRANY PROFIL';
+    card.replaceChildren(label);
+    if (!sel) {
+      const t = document.createElement('div');
+      t.className = 'sc-empty';
+      t.textContent = 'Nie wybrano profilu. Utwórz go w zakładce Profile.';
+      const b = document.createElement('button');
+      b.className = 'btn small';
+      b.textContent = 'UTWÓRZ PROFIL';
+      b.onclick = () => showView('profiles');
+      card.append(t, b);
+    } else {
+      const n = document.createElement('div');
+      n.className = 'sc-name';
+      n.textContent = sel.name;
+      card.append(n,
+        panelRow('Wersja', sel.mc_version),
+        panelRow('Loader', LOADER_NAMES[sel.loader] || sel.loader),
+        panelRow('Czas gry', fmtTime(sel.playtime_s || 0)),
+        panelRow('Quick Play', sel.server || sel.world || 'brak'));
+    }
+
+    const status = document.getElementById('status-card');
+    const st = document.createElement('div');
+    st.className = 'sc-label';
+    st.textContent = 'STAN';
+    const ram = settings.ram_mb ? (settings.ram_mb / 1024).toFixed(1) + ' GB' : '—';
+    status.replaceChildren(st,
+      panelRow('Konto', identity
+        ? identity.name + (identity.kind === 'microsoft' ? ' (Microsoft)' : ' (bez konta)')
+        : 'nie zalogowano'),
+      panelRow('Java', settings.java_path ? 'ręczna ścieżka' : 'automatycznie'),
+      panelRow('RAM', ram),
+      panelRow('Klucz CurseForge', settings.curseforge_key ? 'ustawiony' : 'brak'));
   }
 
   function onError(text) {
@@ -887,6 +971,7 @@
     settings = await pywebview.api.save_settings(data);
     fillSettings();
     loadMcVersions();
+    renderPlayPanels();
     showToast('Ustawienia zapisane');
   }
 
@@ -942,7 +1027,7 @@
   window.addEventListener('pywebviewready', async () => {
     settings = await pywebview.api.get_settings();
     fillSettings();
-    document.getElementById('cur-ver').textContent = '1.0.0';
+    document.getElementById('cur-ver').textContent = await pywebview.api.get_version();
     const logs = await pywebview.api.get_log();
     if (logs.length) appendLogs(logs);
     setStatus('Pobieranie listy wersji...');

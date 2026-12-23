@@ -315,6 +315,9 @@ class Api:
     def get_launcher_log(self):
         return list(LAUNCHER_LINES)
 
+    def get_version(self):
+        return APP_VERSION
+
     # ----- ustawienia -----
 
     def get_settings(self):
