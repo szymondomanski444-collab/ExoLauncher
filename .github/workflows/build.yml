@@ -39,6 +39,18 @@ jobs:
           Set-AuthenticodeSignature -FilePath "dist/ExoLauncher/ExoLauncher.exe" -Certificate $cert -HashAlgorithm SHA256 -TimestampServer "http://timestamp.digicert.com"
           Remove-Item $pfx
 
+      - name: Download Java 21 runtime (Temurin) into the app folder
+        shell: pwsh
+        run: |
+          $url = "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse"
+          $zip = Join-Path $env:RUNNER_TEMP "jre.zip"
+          $tmp = Join-Path $env:RUNNER_TEMP "jre"
+          Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+          Expand-Archive -Path $zip -DestinationPath $tmp -Force
+          $inner = Get-ChildItem $tmp -Directory | Select-Object -First 1
+          Move-Item $inner.FullName "dist/ExoLauncher/java"
+          if (-not (Test-Path "dist/ExoLauncher/java/bin/java.exe")) { throw "Brak java.exe w pobranym JRE" }
+
       - name: Zip app folder
         shell: pwsh
         run: Compress-Archive -Path dist/ExoLauncher -DestinationPath dist/ExoLauncher.zip

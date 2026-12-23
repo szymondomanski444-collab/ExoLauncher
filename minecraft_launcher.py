@@ -191,6 +191,14 @@ def resource_path(name):
     return os.path.join(base, name)
 
 
+def bundled_java():
+    """Java 21 dołączona do paczki (folder java obok ExoLauncher.exe). Pusty tekst, gdy brak."""
+    if not getattr(sys, "frozen", False):
+        return ""
+    path = os.path.join(os.path.dirname(sys.executable), "java", "bin", "java.exe")
+    return path if os.path.exists(path) else ""
+
+
 class Api:
     """Metody dostępne z JavaScriptu jako pywebview.api.*"""
 
@@ -632,8 +640,9 @@ class Api:
             options["customResolution"] = True
             options["resolutionWidth"] = str(settings["game_width"])
             options["resolutionHeight"] = str(settings["game_height"])
-            if settings["java_path"]:
-                options["executablePath"] = settings["java_path"]
+            java = settings["java_path"] or bundled_java()
+            if java:
+                options["executablePath"] = java
             if profile.get("server"):
                 options["quickPlayMultiplayer"] = profile["server"]
             elif profile.get("world"):
