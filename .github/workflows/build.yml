@@ -21,7 +21,7 @@ jobs:
         run: python -m pip install -r requirements.txt
 
       - name: Build exe
-        run: python -m PyInstaller --onefile --windowed --name ExoLauncher --add-data "index.html;." --add-data "exo_logo.png;." minecraft_launcher.py
+        run: python -m PyInstaller --onefile --name ExoLauncher --add-data "index.html;." --add-data "exo_logo.png;." minecraft_launcher.py
 
       - uses: actions/upload-artifact@v4
         with:
