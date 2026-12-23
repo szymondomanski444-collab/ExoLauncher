@@ -53,7 +53,8 @@ LOG_FILE = os.path.join(APP_DIR, "launcher.log")
 SETTINGS_FILE = os.path.join(APP_DIR, "settings.json")
 ACCOUNT_FILE = os.path.join(APP_DIR, "account.json")   # token sesji konta ExoLauncher
 SERVER_URL = "https://exolauncher-sajkowy.vercel.app"  # backend na Vercelu (konta, znajomi)
-HEARTBEAT_S = 30                                       # co ile sygnał „jestem online”
+UPDATE_CHECK_S = 1800                                  # co ile sekund sprawdzać nową wersję launchera
+HEARTBEAT_S = 30                                      # co ile sygnał „jestem online”
 PROFILES_FILE = os.path.join(APP_DIR, "profiles.json")
 
 os.makedirs(APP_DIR, exist_ok=True)
@@ -261,6 +262,8 @@ class Api:
         self.account_nick = acc.get("nick") or None
         self.game = acc.get("game") if isinstance(acc.get("game"), dict) else None   # konto gry: premium/offline
         self._hb_started = False
+        self._notified_version = None        # ostatnia wersja, o której już powiadomiliśmy
+        self._update_loop_started = False
 
     def heartbeat(self):
         """Wywoływane z JavaScriptu co 2 s; dzięki temu watchdog wie, że okno żyje."""
@@ -303,9 +306,18 @@ class Api:
             self._check_update()
 
         threading.Thread(target=worker, daemon=True).start()
+        if not self._update_loop_started:
+            self._update_loop_started = True
+            threading.Thread(target=self._update_loop, daemon=True).start()
         return True
 
-    def _check_update(self):
+    def _update_loop(self):
+        """Co UPDATE_CHECK_S sekund sprawdza, czy nie pojawiła się nowa wersja launchera."""
+        while True:
+            time.sleep(UPDATE_CHECK_S)
+            self._check_update()
+
+    def _check_update(self, manual=False):
         try:
             with urllib.request.urlopen(UPDATE_VERSION_URL, timeout=10) as r:
                 latest = r.read().decode("utf-8").strip()
@@ -313,11 +325,19 @@ class Api:
                     "newer": version_tuple(latest) > version_tuple(APP_VERSION)}
         except Exception as e:
             log.warning("Sprawdzanie aktualizacji nie powiodło się: %s", e)
-            info = {"current": APP_VERSION, "error": str(e)}
+            if manual:
+                self._js(f"onUpdateInfo({json.dumps({'current': APP_VERSION, 'error': str(e)})})")
+            return
+        if not manual:
+            # w tle powiadamiamy tylko raz o każdej nowej wersji
+            if not info["newer"] or info["latest"] == self._notified_version:
+                return
+        if info["newer"]:
+            self._notified_version = info["latest"]
         self._js(f"onUpdateInfo({json.dumps(info)})")
 
     def check_update(self):
-        threading.Thread(target=self._check_update, daemon=True).start()
+        threading.Thread(target=self._check_update, kwargs={"manual": True}, daemon=True).start()
         return True
 
     def install_update(self):
