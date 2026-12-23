@@ -31,6 +31,7 @@ import time
 import shutil
 import tempfile
 import traceback
+import urllib.error
 import urllib.request
 import uuid
 import webbrowser
@@ -50,6 +51,9 @@ MC_DIR = os.path.join(APP_DIR, "minecraft")          # wspólne wersje i bibliot
 INSTANCES_DIR = os.path.join(APP_DIR, "instances")   # osobny folder na każdy profil
 LOG_FILE = os.path.join(APP_DIR, "launcher.log")
 SETTINGS_FILE = os.path.join(APP_DIR, "settings.json")
+ACCOUNT_FILE = os.path.join(APP_DIR, "account.json")   # token sesji konta ExoLauncher
+SERVER_URL = "https://exolauncher-sajkowy.vercel.app"  # backend na Vercelu (konta, znajomi)
+HEARTBEAT_S = 30                                       # co ile sygnał „jestem online”
 PROFILES_FILE = os.path.join(APP_DIR, "profiles.json")
 
 os.makedirs(APP_DIR, exist_ok=True)
@@ -151,6 +155,27 @@ def save_json(path, data):
         json.dump(data, f, indent=2, ensure_ascii=False)
 
 
+def server_request(method, path, body=None, token=None):
+    """Wywołanie API serwera. Zwraca (kod_statusu, dane_json). Rzuca OSError, gdy brak połączenia."""
+    headers = {"Accept": "application/json"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(SERVER_URL + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            payload = json.loads(e.read() or b"{}")
+        except ValueError:
+            payload = {}
+        return e.code, payload
+
+
 def load_settings():
     settings = dict(DEFAULT_SETTINGS)
     settings.update(load_json(SETTINGS_FILE, {}))
@@ -228,6 +253,12 @@ class Api:
         self._game_proc = None
         self.log_buffer = collections.deque(maxlen=2000)
         self.last_beat = time.time()  # ostatni sygnał z okna (patrz heartbeat)
+        acc = load_json(ACCOUNT_FILE, {})
+        if not isinstance(acc, dict):
+            acc = {}
+        self.account_token = acc.get("token") or None   # sesja konta ExoLauncher
+        self.account_nick = acc.get("nick") or None
+        self._hb_started = False
 
     def heartbeat(self):
         """Wywoływane z JavaScriptu co 2 s; dzięki temu watchdog wie, że okno żyje."""
@@ -380,6 +411,8 @@ class Api:
     def get_identity(self):
         if self.account is not None:
             return {"name": self.account["name"], "kind": "microsoft"}
+        if self.offline_name and self.offline_name == self.account_nick:
+            return {"name": self.offline_name, "kind": "exo"}
         if self.offline_name:
             return {"name": self.offline_name, "kind": "offline"}
         return None
@@ -404,8 +437,132 @@ class Api:
     def logout(self):
         self.account = None
         self.offline_name = None
+        self._clear_account()
         self._js("onLoggedOut()")
         return True
+
+    # ----- konto ExoLauncher i znajomi (serwer na Vercelu) -----
+
+    def _store_account(self, token, nick):
+        save_json(ACCOUNT_FILE, {"token": token, "nick": nick})
+        self.account_token = token
+        self.account_nick = nick
+        self._start_heartbeat()
+
+    def _clear_account(self):
+        try:
+            os.remove(ACCOUNT_FILE)
+        except OSError:
+            pass
+        self.account_token = None
+        self.account_nick = None
+
+    def _use_account(self, nick):
+        self.account = None
+        self.offline_name = nick   # w grze konto ExoLauncher używa nicku, bez logowania Microsoft
+
+    def _start_heartbeat(self):
+        if not self._hb_started:
+            self._hb_started = True
+            threading.Thread(target=self._heartbeat_loop, daemon=True).start()
+
+    def _expire_account(self):
+        log.warning("Sesja konta ExoLauncher wygasła albo jest nieważna")
+        if self.account is None:
+            self.offline_name = None
+        self._clear_account()
+        self._js("onAccountExpired()")
+
+    def account_restore(self):
+        """Przy starcie: jeśli konto było zapamiętane, loguje na nie i zwraca nick. Inaczej None."""
+        if self.account_token and self.account_nick:
+            self._use_account(self.account_nick)
+            self._start_heartbeat()
+            return self.account_nick
+        return None
+
+    def account_register(self, nick, password):
+        return self._account_request("/api/register", nick, password)
+
+    def account_login(self, nick, password):
+        return self._account_request("/api/login", nick, password)
+
+    def _account_request(self, path, nick, password):
+        nick = (nick or "").strip()
+        if not nick or not password:
+            self._js(f"onAccountError({json.dumps('Podaj nick i hasło.')})")
+            return False
+        threading.Thread(target=self._account_worker, args=(path, nick, password), daemon=True).start()
+        return True
+
+    def _account_worker(self, path, nick, password):
+        try:
+            status, data = server_request("POST", path, {"nick": nick, "password": password})
+        except (OSError, ValueError):
+            log.warning("Brak połączenia z serwerem kont (%s)", path)
+            self._js(f"onAccountError({json.dumps('Brak połączenia z serwerem.')})")
+            return
+        if status == 200 and data.get("token"):
+            self._store_account(data["token"], data.get("nick", nick))
+            self._use_account(self.account_nick)
+            log.info("Zalogowano na konto ExoLauncher: %s", self.account_nick)
+            self._js(f"onAccountReady({json.dumps(self.account_nick)})")
+        else:
+            self._js(f"onAccountError({json.dumps(data.get('error', 'Nie udało się połączyć z serwerem.'))})")
+
+    def _heartbeat_loop(self):
+        """Co HEARTBEAT_S sekund mówi serwerowi, że gracz jest online."""
+        while True:
+            time.sleep(HEARTBEAT_S)
+            token = self.account_token
+            if not token:
+                continue
+            try:
+                status, _ = server_request("POST", "/api/heartbeat", token=token)
+            except (OSError, ValueError):
+                continue
+            if status == 401:
+                self._expire_account()
+
+    def friends_get(self):
+        if not self.account_token:
+            return False
+        threading.Thread(target=self._friends_worker, args=("GET",), daemon=True).start()
+        return True
+
+    def friends_action(self, action, nick):
+        """action: request (zaproszenie), accept (przyjęcie), remove (usuń / odrzuć / anuluj)."""
+        if not self.account_token:
+            return False
+        body = {"action": action, "nick": (nick or "").strip()}
+        threading.Thread(target=self._friends_worker, args=("POST", body), daemon=True).start()
+        return True
+
+    def _friends_worker(self, method, body=None):
+        token = self.account_token
+        if not token:
+            return
+        try:
+            if method == "GET":
+                status, data = server_request("GET", "/api/friends", token=token)
+            else:
+                status, data = server_request("POST", "/api/friends", body, token=token)
+        except (OSError, ValueError):
+            self._js(f"showToast({json.dumps('Brak połączenia z serwerem.')})")
+            return
+        if status == 401:
+            self._expire_account()
+            return
+        if method == "POST":
+            if status != 200:
+                self._js(f"showToast({json.dumps(data.get('error', 'Nie udało się wykonać akcji.'))})")
+                return
+            self._friends_worker("GET")   # po zmianie od razu pobierz świeżą listę
+            return
+        if status == 200:
+            self._js(f"onFriendsLoaded({json.dumps(data)})")
+        else:
+            self._js(f"showToast({json.dumps(data.get('error', 'Nie udało się pobrać znajomych.'))})")
 
     def _microsoft_flow(self):
         try:

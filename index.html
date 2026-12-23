@@ -54,7 +54,7 @@
 
   /* ---------- układ ---------- */
   .app { position: relative; z-index: 1; height: 100%; display: grid;
-         grid-template-columns: 268px 1fr; grid-template-rows: 1fr 88px; }
+         grid-template-columns: 268px 1fr 300px; grid-template-rows: 1fr 88px; }
 
   /* ---------- lewy pasek ---------- */
   .sidebar { grid-row: 1 / 3; position: relative; display: flex; flex-direction: column;
@@ -322,6 +322,26 @@
     *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
   }
 
+  /* ---------- prawy panel: znajomi ---------- */
+  .friends { grid-column: 3; grid-row: 1 / 3; position: relative; overflow: auto; min-height: 0;
+             padding: 44px 24px 28px; border-left: 1px solid rgba(255,255,255,.08); background: rgba(0,0,0,.35); }
+  .friends [hidden] { display: none !important; }
+  .fr-add { display: flex; gap: 8px; margin: 16px 0 6px; }
+  .fr-add input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; font: inherit; color: inherit;
+                  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.14); outline: none; }
+  .fr-add input:focus { border-color: #fff; }
+  .fr-sec { margin: 18px 0 8px; font-size: 11px; letter-spacing: 1.6px; color: var(--mute); text-transform: uppercase; }
+  .fr-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 6px;
+            border-radius: 12px; background: rgba(255,255,255,.04); }
+  .fr-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #3a3a3a; flex: none; }
+  .dot.online { background: #fff; box-shadow: 0 0 8px rgba(255,255,255,.8); }
+  .fr-btn { background: none; color: inherit; border: 1px solid rgba(255,255,255,.2); border-radius: 8px;
+            padding: 4px 8px; font: inherit; font-size: 10px; letter-spacing: 1px; cursor: pointer; }
+  .fr-btn:hover { border-color: #fff; }
+  .fr-empty { color: var(--mute); font-size: 13px; line-height: 1.5; padding: 4px 2px; }
+  @media (max-width: 800px) { .friends { display: none; } }
+
   /* ---------- wąski ekran ---------- */
   @media (max-width: 800px) {
     .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr 88px; }
@@ -351,6 +371,10 @@
         <span class="start-btn-title">GRAJ BEZ KONTA</span>
         <span class="start-btn-sub">non-premium · wpisujesz nick</span>
       </button>
+      <button class="start-btn" id="btn-exo" onclick="showAccountForm()">
+        <span class="start-btn-title">KONTO EXOLAUNCHER</span>
+        <span class="start-btn-sub">nick i hasło · znajomi</span>
+      </button>
       <button class="start-btn primary" id="btn-ms" onclick="loginMicrosoft()">
         <span class="start-btn-title">ZALOGUJ SIĘ</span>
         <span class="start-btn-sub">konto Microsoft · premium</span>
@@ -363,6 +387,19 @@
         <span class="start-btn-title">DALEJ</span>
       </button>
       <button class="quit" onclick="cancelOffline()">&larr; Wróć</button>
+    </div>
+    <div class="start-form" id="account-form" hidden>
+      <input class="start-nick" id="acc-nick" placeholder="Nick (3-16 znaków)" maxlength="16" autocomplete="username"
+             onkeydown="if (event.key === 'Enter') submitAccount('login')">
+      <input class="start-nick" id="acc-pass" type="password" placeholder="Hasło (min. 8 znaków)" maxlength="100"
+             autocomplete="current-password" onkeydown="if (event.key === 'Enter') submitAccount('login')">
+      <button class="start-btn primary" onclick="submitAccount('login')">
+        <span class="start-btn-title">ZALOGUJ</span>
+      </button>
+      <button class="start-btn" onclick="submitAccount('register')">
+        <span class="start-btn-title">UTWÓRZ KONTO</span>
+      </button>
+      <button class="quit" onclick="cancelAccountForm()">&larr; Wróć</button>
     </div>
     <div class="start-status" id="start-status"></div>
   </div>
@@ -532,6 +569,22 @@
       </div>
     </main>
 
+    <aside class="friends">
+      <div class="sc-label">ZNAJOMI</div>
+      <div id="fr-gate">
+        <div class="sc-empty">Zaloguj się na konto ExoLauncher, żeby dodawać znajomych i widzieć, kto jest online.</div>
+        <button class="btn small" onclick="showAccountForm()">KONTO EXOLAUNCHER</button>
+      </div>
+      <div id="fr-body" hidden>
+        <div class="fr-add">
+          <input id="fr-nick" placeholder="Nick znajomego" maxlength="16" autocomplete="off"
+                 onkeydown="if (event.key === 'Enter') addFriend()">
+          <button class="btn small" onclick="addFriend()">DODAJ</button>
+        </div>
+        <div id="fr-list"></div>
+      </div>
+    </aside>
+
     <footer class="bottom">
       <div class="status-box">
         <div class="status" id="status">Łączenie...</div>
@@ -587,8 +640,8 @@
   function setIdentity(info) {
     identity = info;
     document.getElementById('acc-name').textContent = info ? info.name : '—';
-    document.getElementById('acc-kind').textContent = info
-      ? (info.kind === 'microsoft' ? 'Konto Microsoft' : 'Bez konta') : '';
+    const kinds = { microsoft: 'Konto Microsoft', exo: 'Konto ExoLauncher', offline: 'Bez konta' };
+    document.getElementById('acc-kind').textContent = info ? kinds[info.kind] : '';
   }
 
   function updatePlayButton() {
@@ -647,7 +700,7 @@
     const ram = settings.ram_mb ? (settings.ram_mb / 1024).toFixed(1) + ' GB' : '—';
     status.replaceChildren(st,
       panelRow('Konto', identity
-        ? identity.name + (identity.kind === 'microsoft' ? ' (Microsoft)' : ' (bez konta)')
+        ? identity.name + ' (' + ({ microsoft: 'Microsoft', exo: 'ExoLauncher', offline: 'bez konta' }[identity.kind]) + ')'
         : 'nie zalogowano'),
       panelRow('Java', settings.java_path ? 'ręczna ścieżka' : 'automatycznie'),
       panelRow('RAM', ram),
@@ -724,11 +777,165 @@
 
   function onLoggedOut() {
     setIdentity(null);
+    friendsData = null;
+    renderFriends();
     cancelOffline();
     setStartButtons(true);
     document.getElementById('start-status').textContent = '';
     showStart();
     updatePlayButton();
+  }
+
+  // ----- konto ExoLauncher i znajomi -----
+
+  let friendsData = null;   // {friends, incoming, outgoing} z serwera
+
+  function isExoAccount() { return !!identity && identity.kind === 'exo'; }
+
+  function resetStartForms() {
+    document.getElementById('account-form').hidden = true;
+    document.getElementById('offline-form').hidden = true;
+    document.getElementById('start-buttons').hidden = false;
+    document.getElementById('start-status').textContent = '';
+  }
+
+  function showAccountForm() {
+    document.getElementById('start-buttons').hidden = true;
+    document.getElementById('offline-form').hidden = true;
+    document.getElementById('account-form').hidden = false;
+    document.getElementById('start-status').textContent = '';
+    showStart();
+    setTimeout(() => document.getElementById('acc-nick').focus(), 50);
+  }
+
+  function cancelAccountForm() {
+    resetStartForms();
+    if (identity) hideStart();
+  }
+
+  function submitAccount(mode) {
+    const nick = document.getElementById('acc-nick').value.trim();
+    const pass = document.getElementById('acc-pass').value;
+    if (!nick || !pass) {
+      document.getElementById('start-status').textContent = 'Podaj nick i hasło.';
+      return;
+    }
+    setStartButtons(false);
+    document.getElementById('start-status').textContent =
+      mode === 'register' ? 'Tworzę konto...' : 'Logowanie...';
+    if (mode === 'register') pywebview.api.account_register(nick, pass);
+    else pywebview.api.account_login(nick, pass);
+  }
+
+  function onAccountReady(nick) {
+    document.getElementById('acc-pass').value = '';
+    resetStartForms();
+    setStartButtons(true);
+    setIdentity({ name: nick, kind: 'exo' });
+    hideStart();
+    setStatus('Zalogowano na konto ' + nick);
+    updatePlayButton();
+    refreshFriends();
+  }
+
+  function onAccountError(text) {
+    setStartButtons(true);
+    document.getElementById('start-status').textContent = text;
+  }
+
+  function onAccountExpired() {
+    showToast('Sesja konta wygasła. Zaloguj się ponownie.');
+    setIdentity(null);
+    friendsData = null;
+    renderFriends();
+    updatePlayButton();
+    resetStartForms();
+    showStart();
+  }
+
+  function refreshFriends() {
+    if (isExoAccount()) pywebview.api.friends_get();
+    else renderFriends();
+  }
+
+  function onFriendsLoaded(data) {
+    friendsData = data;
+    renderFriends();
+  }
+
+  function friendAction(action, nick) { pywebview.api.friends_action(action, nick); }
+
+  function addFriend() {
+    const input = document.getElementById('fr-nick');
+    const nick = input.value.trim();
+    if (!nick) return;
+    input.value = '';
+    friendAction('request', nick);
+  }
+
+  function frRow(nick, online, buttons) {
+    const row = document.createElement('div');
+    row.className = 'fr-row';
+    const dot = document.createElement('span');
+    dot.className = 'dot' + (online ? ' online' : '');
+    dot.title = online ? 'online' : 'offline';
+    const name = document.createElement('span');
+    name.className = 'fr-name';
+    name.textContent = nick;
+    row.append(dot, name);
+    buttons.forEach(([label, fn]) => {
+      const b = document.createElement('button');
+      b.className = 'fr-btn';
+      b.textContent = label;
+      b.onclick = fn;
+      row.append(b);
+    });
+    return row;
+  }
+
+  function frSection(text) {
+    const d = document.createElement('div');
+    d.className = 'fr-sec';
+    d.textContent = text;
+    return d;
+  }
+
+  function frEmpty(text) {
+    const d = document.createElement('div');
+    d.className = 'fr-empty';
+    d.textContent = text;
+    return d;
+  }
+
+  // Renderuje tylko listę; pole „dodaj” zostaje nietknięte, żeby nie kasować wpisywanego nicku.
+  function renderFriends() {
+    const exo = isExoAccount();
+    document.getElementById('fr-gate').hidden = exo;
+    document.getElementById('fr-body').hidden = !exo;
+    if (!exo) return;
+    const nodes = [];
+    if (!friendsData) {
+      nodes.push(frEmpty('Wczytywanie...'));
+    } else {
+      if (friendsData.incoming.length) {
+        nodes.push(frSection('Zaproszenia'));
+        friendsData.incoming.forEach(f => nodes.push(frRow(f.nick, false, [
+          ['PRZYJMIJ', () => friendAction('accept', f.nick)],
+          ['ODRZUĆ', () => friendAction('remove', f.nick)]])));
+      }
+      if (friendsData.outgoing.length) {
+        nodes.push(frSection('Wysłane'));
+        friendsData.outgoing.forEach(f => nodes.push(frRow(f.nick, false, [
+          ['ANULUJ', () => friendAction('remove', f.nick)]])));
+      }
+      nodes.push(frSection('Znajomi · ' + friendsData.friends.length));
+      if (!friendsData.friends.length) {
+        nodes.push(frEmpty('Nie masz jeszcze znajomych. Dodaj kogoś po nicku.'));
+      }
+      friendsData.friends.forEach(f => nodes.push(frRow(f.nick, f.online, [
+        ['USUŃ', () => friendAction('remove', f.nick)]])));
+    }
+    document.getElementById('fr-list').replaceChildren(...nodes);
   }
 
   // ----- wersje Minecrafta -----
@@ -1033,8 +1240,14 @@
     setStatus('Pobieranie listy wersji...');
     pywebview.api.init();
     showView('play');
+    renderFriends();
+    // Zapamiętane konto logujemy od razu, bez ekranu startowego.
+    const restored = await pywebview.api.account_restore();
+    if (restored) onAccountReady(restored);
     // Sygnał „okno żyje” dla watchdoga po stronie Pythona.
     setInterval(() => { try { pywebview.api.heartbeat(); } catch (e) {} }, 2000);
+    // Lista znajomych odświeża się co 30 s, gdy zalogowane jest konto ExoLauncher.
+    setInterval(() => { if (isExoAccount()) pywebview.api.friends_get(); }, 30000);
     // Zakładka LAUNCHER odświeża się sama, gdy jest widoczna.
     setInterval(() => {
       if (consoleTab === 'launcher' && !document.getElementById('console-view').hidden) refreshLauncherLog();
