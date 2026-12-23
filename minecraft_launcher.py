@@ -669,7 +669,8 @@ class Api:
             proc = subprocess.Popen(
                 command, cwd=profile["game_dir"], stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True, bufsize=1,
-                encoding="utf-8", errors="replace")
+                encoding="utf-8", errors="replace",
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self._game_proc = proc
             log.info("Uruchomiono profil %s (%s)", profile["name"], launch_id)
 
