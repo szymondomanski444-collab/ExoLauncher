@@ -203,12 +203,12 @@ class Api:
     """Metody dostępne z JavaScriptu jako pywebview.api.*"""
 
     def __init__(self):
-        self.window = None
+        self._window = None
         self.versions = []
         self.account = None        # konto Microsoft po zalogowaniu
         self.offline_name = None   # nick w trybie bez konta
         self.launcher_fs = False
-        self.game_proc = None
+        self._game_proc = None
         self.log_buffer = collections.deque(maxlen=2000)
         self.last_beat = time.time()  # ostatni sygnał z okna (patrz heartbeat)
 
@@ -223,8 +223,8 @@ class Api:
         """Uruchamia JS w osobnym wątku, żeby nie blokować obsługi kliknięcia."""
         def run():
             try:
-                if self.window is not None:
-                    self.window.evaluate_js(code)
+                if self._window is not None:
+                    self._window.evaluate_js(code)
             except Exception:
                 log.exception("Błąd przy wywołaniu JS: %s", code[:120])
 
@@ -296,8 +296,8 @@ class Api:
             return load_settings()
 
         save_json(SETTINGS_FILE, settings)
-        if self.window is not None and settings["launcher_fullscreen"] != self.launcher_fs:
-            self.window.toggle_fullscreen()
+        if self._window is not None and settings["launcher_fullscreen"] != self.launcher_fs:
+            self._window.toggle_fullscreen()
             self.launcher_fs = settings["launcher_fullscreen"]
         log.info("Zapisano ustawienia: %s", settings)
         return settings
@@ -416,11 +416,11 @@ class Api:
 
     def import_pack(self):
         """Otwiera wybór pliku paczki (.zip) i importuje ją w tle."""
-        if self.window is None:
+        if self._window is None:
             return False
         try:
-            paths = self.window.create_file_dialog(
-                webview.OPEN_DIALOG, allow_multiple=False,
+            paths = self._window.create_file_dialog(
+                webview.FileDialog.OPEN, allow_multiple=False,
                 file_types=("Paczka modów CurseForge (*.zip)",))
         except Exception as e:
             self._error(f"Nie udało się otworzyć wyboru pliku: {e}")
@@ -566,7 +566,7 @@ class Api:
         if self.account is None and not self.offline_name:
             self._error("Zaloguj się albo wybierz grę bez konta.")
             return False
-        if self.game_proc is not None and self.game_proc.poll() is None:
+        if self._game_proc is not None and self._game_proc.poll() is None:
             self._error("Gra już działa.")
             return False
         profile = next((p for p in load_profiles() if p["id"] == pid), None)
@@ -657,7 +657,7 @@ class Api:
                 command, cwd=profile["game_dir"], stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True, bufsize=1,
                 encoding="utf-8", errors="replace")
-            self.game_proc = proc
+            self._game_proc = proc
             log.info("Uruchomiono profil %s (%s)", profile["name"], launch_id)
 
             self._js(f"onGameStarted({json.dumps(profile['id'])})")
@@ -692,12 +692,12 @@ class Api:
     # ----- okno -----
 
     def quit(self):
-        if self.window is not None:
-            self.window.destroy()
+        if self._window is not None:
+            self._window.destroy()
 
     def minimize(self):
-        if self.window is not None:
-            self.window.minimize()
+        if self._window is not None:
+            self._window.minimize()
 
 
 def main():
@@ -714,7 +714,7 @@ def main():
         background_color="#000000",
         min_size=(900, 600),
     )
-    api.window = window
+    api._window = window
     if load_settings()["launcher_fullscreen"]:
         api.launcher_fs = True
         window.toggle_fullscreen()
