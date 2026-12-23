@@ -33,7 +33,7 @@ jobs:
         run: python -m pip install -r requirements.txt
 
       - name: Build app folder (onedir, with version metadata)
-        run: python -m PyInstaller --onedir --name ExoLauncher --icon exo_icon.ico --version-file version_info.txt --add-data "index.html;." --add-data "exo_logo.png;." minecraft_launcher.py
+        run: python -m PyInstaller --onedir --name ExoLauncher --icon exo_icon.ico --version-file version_info.txt --add-data "index.html;." --add-data "exo_logo.png;." --add-data "exo_logo_alpha.png;." minecraft_launcher.py
 
       - name: Sign app exe (only when certificate secrets are set)
         shell: pwsh
