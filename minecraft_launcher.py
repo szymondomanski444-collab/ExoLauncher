@@ -23,6 +23,7 @@ import collections
 import json
 import logging
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -224,6 +225,30 @@ def clean_profile(data, existing=None):
     p["world"] = str(data.get("world", "")).strip()
     p["optifine_jar"] = str(data.get("optifine_jar", "")).strip()   # instalator OptiFine (.jar)
     return p
+
+
+def parse_version_id(vid):
+    """Z id wersji zwraca (wersja_minecrafta, loader) albo None, gdy nie rozpoznano.
+    Przykłady: 1.21.1, fabric-loader-0.15.7-1.21.1, neoforge-21.1.265, 1.21.1-forge-52.0.1, 1.21.1-OptiFine_HD_U_J1."""
+    if not vid:
+        return None
+    mc_re = r"\d+\.\d+(?:\.\d+)?"
+    if re.fullmatch(mc_re, vid):
+        return vid, "vanilla"
+    if vid.startswith("fabric-loader-"):
+        mc = vid.rsplit("-", 1)[-1]
+        return (mc, "fabric") if re.fullmatch(mc_re, mc) else None
+    m = re.match(r"neoforge-(\d+)\.(\d+)\.", vid)
+    if m:
+        minor = m.group(2)
+        return (f"1.{m.group(1)}" + ("" if minor == "0" else f".{minor}"), "neoforge")
+    m = re.match(rf"({mc_re})-forge", vid)
+    if m:
+        return m.group(1), "forge"
+    m = re.match(rf"({mc_re})-OptiFine", vid)
+    if m:
+        return m.group(1), "optifine"
+    return None
 
 
 def version_tuple(text):
@@ -636,6 +661,54 @@ class Api:
             log.exception("Logowanie Microsoft")
             self.account = None
             self._error(f"Logowanie Microsoft nie powiodło się: {e}")
+
+    def import_external_profiles(self):
+        """Wybór folderu innego launchera (np. .minecraft albo folder SKLaunchera) i import jego profili."""
+        if self._window is None:
+            return False
+        try:
+            paths = self._window.create_file_dialog(webview.FileDialog.FOLDER, allow_multiple=False)
+        except Exception as e:
+            self._error(f"Nie udało się otworzyć wyboru folderu: {e}")
+            return False
+        if not paths:
+            return False
+        threading.Thread(target=self._import_external_worker, args=(paths[0],), daemon=True).start()
+        return True
+
+    def _import_external_worker(self, folder):
+        data = load_json(os.path.join(folder, "launcher_profiles.json"), None)
+        if not isinstance(data, dict) or not isinstance(data.get("profiles"), dict):
+            self._error("Nie znaleziono launcher_profiles.json w wybranym folderze.")
+            return
+        profiles = load_profiles()
+        existing = {(p["name"], p["mc_version"], p["loader"]) for p in profiles}
+        added, skipped = 0, 0
+        for raw in data["profiles"].values():
+            if not isinstance(raw, dict):
+                skipped += 1
+                continue
+            name = str(raw.get("name", "")).strip()[:40] or "Profil"
+            parsed = parse_version_id(str(raw.get("lastVersionId", "")))
+            game_dir = str(raw.get("gameDir") or folder)
+            if parsed is None or not os.path.isdir(game_dir):
+                skipped += 1
+                continue
+            mc, loader = parsed
+            if (name, mc, loader) in existing:
+                skipped += 1
+                continue
+            profiles.append({
+                "id": uuid.uuid4().hex[:8], "name": name, "mc_version": mc, "loader": loader,
+                "server": "", "world": "", "optifine_jar": "",
+                "game_dir": game_dir,   # zapisy i mody zostają w oryginalnym folderze, nic nie kopiujemy
+                "playtime_s": 0, "last_played": None,
+            })
+            existing.add((name, mc, loader))
+            added += 1
+        save_profiles(profiles)
+        log.info("Import profili z %s: dodano %d, pominięto %d", folder, added, skipped)
+        self._js(f"onProfilesImported({added}, {skipped})")
 
     def pick_optifine_jar(self):
         """Otwiera wybór instalatora OptiFine (.jar); wynik wraca do JS przez onOptifinePicked."""

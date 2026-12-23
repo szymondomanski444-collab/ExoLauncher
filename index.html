@@ -577,6 +577,9 @@
             </div>
           </aside>
         </div>
+        <div class="wiz-sub">
+          <button class="btn small" onclick="importExternalProfiles()">IMPORTUJ Z INNEGO LAUNCHERA (np. SKLauncher)</button>
+        </div>
         <div class="profile-list" id="profiles-list"></div>
       </div>
 
@@ -1278,6 +1281,13 @@
   }
 
   function pickOptifine() { pywebview.api.pick_optifine_jar(); }
+
+  function importExternalProfiles() { pywebview.api.import_external_profiles(); }
+
+  function onProfilesImported(added, skipped) {
+    loadProfiles();
+    showToast(`Zaimportowano profili: ${added}, pominięto: ${skipped}`);
+  }
 
   function onOptifinePicked(path) {
     document.getElementById('p-optifine').value = path || '';
