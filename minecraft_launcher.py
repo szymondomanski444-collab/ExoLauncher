@@ -247,8 +247,13 @@ class Api:
                 self._error("Logowanie zostało anulowane.")
                 return
 
-            self.account = mll.microsoft_account.complete_login(
+            account = mll.microsoft_account.complete_login(
                 MS_CLIENT_ID, None, MS_REDIRECT_URI, code, code_verifier)
+            if account.get("error"):
+                self.account = None
+                self._error(f"Konto nie ma licencji Minecraft: {account.get('errorMessage', '')}")
+                return
+            self.account = account
             name = self.account["name"]
             self._js(f"onMicrosoftReady({json.dumps(name)})")
         except Exception as e:
@@ -299,6 +304,7 @@ class Api:
             if settings["jvm_args"]:
                 jvm += shlex.split(settings["jvm_args"])
             options["jvmArguments"] = jvm
+            options["customResolution"] = True
             options["resolutionWidth"] = str(settings["game_width"])
             options["resolutionHeight"] = str(settings["game_height"])
             if settings["java_path"]:
