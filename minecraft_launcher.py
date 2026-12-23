@@ -80,28 +80,22 @@ def _dump_all_stacks(reason):
     log.error("\n".join(parts))
 
 
-def _watchdog(window):
-    """Co kilka sekund sprawdza, czy okno odpowiada. Jeśli nie, zapisuje stosy wątków."""
-    time.sleep(5)
+def _watchdog(api):
+    """Sprawdza, czy JavaScript w oknie nadal wysyła sygnały (heartbeat).
+
+    Nie dotyka okna z tego wątku, tylko patrzy na czas ostatniego sygnału.
+    Jeśli okno przestaje odpowiadać, zapisuje stosy wszystkich wątków.
+    """
+    time.sleep(10)
     reported = False
     while True:
-        answered = threading.Event()
-
-        def ping():
-            try:
-                window.evaluate_js("1")
-                answered.set()
-            except Exception:
-                answered.set()  # okno zamknięte: nie zgłaszamy zawieszenia
-
-        threading.Thread(target=ping, daemon=True).start()
-        if answered.wait(5):
-            if reported:
-                log.info("Okno znów odpowiada.")
-            reported = False
-        elif not reported:
+        silence = time.time() - api.last_beat
+        if silence > 8 and not reported:
             reported = True
-            _dump_all_stacks("UI nie odpowiada od 5 s")
+            _dump_all_stacks(f"UI nie odpowiada od {silence:.0f} s")
+        elif silence <= 8 and reported:
+            reported = False
+            log.info("Okno znów odpowiada.")
         time.sleep(3)
 
 # ID aplikacji Azure do logowania Microsoft (patrz instrukcja w rozmowie).
@@ -208,6 +202,12 @@ class Api:
         self.launcher_fs = False
         self.game_proc = None
         self.log_buffer = collections.deque(maxlen=2000)
+        self.last_beat = time.time()  # ostatni sygnał z okna (patrz heartbeat)
+
+    def heartbeat(self):
+        """Wywoływane z JavaScriptu co 2 s; dzięki temu watchdog wie, że okno żyje."""
+        self.last_beat = time.time()
+        return True
 
     # ----- pomocnicze wywołania do JS -----
 
@@ -709,7 +709,7 @@ def main():
     if load_settings()["launcher_fullscreen"]:
         api.launcher_fs = True
         window.toggle_fullscreen()
-    webview.start(_watchdog, window)
+    webview.start(_watchdog, api)
 
 
 if __name__ == "__main__":

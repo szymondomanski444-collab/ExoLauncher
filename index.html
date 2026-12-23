@@ -795,6 +795,8 @@
     setStatus('Pobieranie listy wersji...');
     pywebview.api.init();
     showView('play');
+    // Sygnał „okno żyje” dla watchdoga po stronie Pythona.
+    setInterval(() => { try { pywebview.api.heartbeat(); } catch (e) {} }, 2000);
   });
 </script>
 </body>
