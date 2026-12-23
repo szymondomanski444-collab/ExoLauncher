@@ -47,7 +47,7 @@
   .titlebar .wbtn:hover { color: var(--white); background: rgba(255,255,255,.08); }
   .titlebar .wbtn.close:hover { background: #c42b1c; color: var(--white); }
 
-  .app { position: relative; z-index: 1; height: calc(100% - 36px); margin-top: 36px; display: grid;
+  .app { position: relative; z-index: 1; height: 100%; display: grid;
          grid-template-columns: 240px 1fr; grid-template-rows: 1fr 96px; }
 
   /* lewy pasek */
@@ -173,6 +173,7 @@
                 border-radius: 6px; padding: 12px 14px; font-size: 15px; font-family: inherit; outline: none;
                 text-align: center; animation: fadeUp 1s .25s ease both; }
   .start-nick:focus { border-color: var(--white); }
+  .start-form { display: flex; flex-direction: column; align-items: center; gap: 14px; }
   .start-buttons { display: flex; gap: 20px; animation: fadeUp 1s .3s ease both; }
   .start-btn { width: 280px; padding: 26px 20px; background: var(--panel); color: var(--white);
                border: 1px solid var(--line); border-radius: 12px; cursor: pointer;
@@ -212,21 +213,13 @@
 <body>
   <div class="bg"></div>
 
-  <div class="titlebar">
-    <div class="drag pywebview-drag-region">ExoLauncher</div>
-    <div>
-      <button class="wbtn" onclick="onMinimize()">&#8211;</button>
-      <button class="wbtn close" onclick="onQuit()">&#10005;</button>
-    </div>
-  </div>
 
   <!-- ekran startowy -->
   <div class="start" id="start">
     <img src="exo_logo.png" class="start-logo" alt="">
     <div class="start-title">ExoLauncher</div>
     <div class="start-sub">Wybierz sposób logowania</div>
-    <input class="start-nick" id="start-nick" placeholder="Nick (bez konta)" maxlength="16" autocomplete="off">
-    <div class="start-buttons">
+    <div class="start-buttons" id="start-buttons">
       <button class="start-btn" id="btn-offline" onclick="enterOffline()">
         <span class="start-btn-title">GRAJ BEZ KONTA</span>
         <span class="start-btn-sub">non-premium · wpisujesz nick</span>
@@ -235,6 +228,14 @@
         <span class="start-btn-title">ZALOGUJ SIĘ</span>
         <span class="start-btn-sub">konto Microsoft · premium</span>
       </button>
+    </div>
+    <div class="start-form" id="offline-form" hidden>
+      <input class="start-nick" id="start-nick" placeholder="Twój nick" maxlength="16" autocomplete="off"
+             onkeydown="if (event.key === 'Enter') confirmOffline()">
+      <button class="start-btn primary" style="width:280px;padding:16px" onclick="confirmOffline()">
+        <span class="start-btn-title">DALEJ</span>
+      </button>
+      <button class="quit" onclick="cancelOffline()">&larr; Wróć</button>
     </div>
     <div class="start-status" id="start-status"></div>
   </div>
@@ -446,6 +447,20 @@
   function showStart() { document.getElementById('start').classList.remove('hidden'); }
 
   function enterOffline() {
+    // pokazujemy pole nicku dopiero po kliknięciu przycisku
+    document.getElementById('start-buttons').hidden = true;
+    document.getElementById('offline-form').hidden = false;
+    document.getElementById('start-status').textContent = '';
+    setTimeout(() => document.getElementById('start-nick').focus(), 50);
+  }
+
+  function cancelOffline() {
+    document.getElementById('offline-form').hidden = true;
+    document.getElementById('start-buttons').hidden = false;
+    document.getElementById('start-status').textContent = '';
+  }
+
+  function confirmOffline() {
     const name = document.getElementById('start-nick').value.trim();
     if (!name) {
       document.getElementById('start-status').textContent = 'Wpisz nick, żeby zagrać bez konta.';
@@ -481,6 +496,7 @@
 
   function onLoggedOut() {
     setIdentity(null);
+    cancelOffline();
     setStartButtons(true);
     document.getElementById('start-status').textContent = '';
     showStart();

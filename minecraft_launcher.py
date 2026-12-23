@@ -498,7 +498,7 @@ def main():
         js_api=api,
         width=1100,
         height=700,
-        frameless=True,
+        frameless=False,
         background_color="#000000",
         min_size=(900, 600),
     )
