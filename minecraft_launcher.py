@@ -374,7 +374,9 @@ class Api:
         def worker():
             try:
                 self._status("Pobieram aktualizację...")
-                path = os.path.join(tempfile.gettempdir(), "ExoLauncher-Setup.exe")
+                # unikalny folder, bo stary ExoLauncher-Setup.exe w Temp może być zablokowany
+                folder = tempfile.mkdtemp(prefix="exo_update_")
+                path = os.path.join(folder, "ExoLauncher-Setup.exe")
                 urllib.request.urlretrieve(INSTALLER_URL, path)
                 subprocess.Popen([path], close_fds=True)
                 self._js("onUpdateReady()")
