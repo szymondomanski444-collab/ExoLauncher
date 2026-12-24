@@ -710,6 +710,63 @@ class Api:
         log.info("Import profili z %s: dodano %d, pominięto %d", folder, added, skipped)
         self._js(f"onProfilesImported({added}, {skipped})")
 
+    def import_mod_folder(self, data):
+        """Wybór folderu z modami z innego launchera. Tworzy profil z wersją i loaderem z formularza
+        i kopiuje do niego mody oraz konfigurację. Oryginalny folder zostaje bez zmian."""
+        if self._window is None:
+            return False
+        if not clean_profile(data)["mc_version"]:
+            self._error("Najpierw wybierz wersję Minecrafta w formularzu.")
+            return False
+        try:
+            paths = self._window.create_file_dialog(webview.FileDialog.FOLDER, allow_multiple=False)
+        except Exception as e:
+            self._error(f"Nie udało się otworzyć wyboru folderu: {e}")
+            return False
+        if not paths:
+            return False
+        threading.Thread(target=self._import_mod_folder_worker, args=(paths[0], data), daemon=True).start()
+        return True
+
+    def _import_mod_folder_worker(self, folder, data):
+        try:
+            src_mods = os.path.join(folder, "mods")
+            has_mods_dir = os.path.isdir(src_mods)
+            has_jars = any(f.lower().endswith(".jar") for f in os.listdir(folder))
+            if not has_mods_dir and not has_jars:
+                self._error("W wybranym folderze nie ma folderu mods ani plików .jar.")
+                return
+            p = clean_profile(data)
+            pid = uuid.uuid4().hex[:8]
+            p.update({"id": pid, "game_dir": os.path.join(INSTANCES_DIR, pid),
+                      "playtime_s": 0, "last_played": None})
+            os.makedirs(p["game_dir"], exist_ok=True)
+            self._status("Kopiowanie modów i konfiguracji...")
+            dest_mods = os.path.join(p["game_dir"], "mods")
+            if has_mods_dir:
+                shutil.copytree(src_mods, dest_mods, dirs_exist_ok=True)
+            else:
+                os.makedirs(dest_mods, exist_ok=True)
+                for f in os.listdir(folder):
+                    if f.lower().endswith(".jar"):
+                        shutil.copy2(os.path.join(folder, f), dest_mods)
+            for name in ("config", "resourcepacks", "shaderpacks", "datapacks", "options.txt"):
+                src = os.path.join(folder, name)
+                dst = os.path.join(p["game_dir"], name)
+                if os.path.isdir(src):
+                    shutil.copytree(src, dst, dirs_exist_ok=True)
+                elif os.path.isfile(src):
+                    shutil.copy2(src, dst)
+            count = len([f for f in os.listdir(dest_mods) if f.lower().endswith(".jar")])
+            profiles = load_profiles()
+            profiles.append(p)
+            save_profiles(profiles)
+            log.info("Import modów z %s do profilu %s: %d plików .jar", folder, p["name"], count)
+            self._js(f"onModFolderImported({json.dumps(p['name'])}, {count})")
+        except Exception as e:
+            log.exception("Import folderu z modami")
+            self._error(f"Nie udało się zaimportować modów: {e}")
+
     def pick_optifine_jar(self):
         """Otwiera wybór instalatora OptiFine (.jar); wynik wraca do JS przez onOptifinePicked."""
         if self._window is None:

@@ -564,6 +564,7 @@
             </section>
 
             <button class="btn" onclick="createProfile()">UTWÓRZ PROFIL</button>
+            <button class="btn small" title="Wybierz wersję i loader zgodne z tymi modami" onclick="importModFolder()">IMPORTUJ MODY Z FOLDERU (np. z SKLaunchera)</button>
           </div>
 
           <aside class="wiz-preview">
@@ -1283,6 +1284,23 @@
   function pickOptifine() { pywebview.api.pick_optifine_jar(); }
 
   function importExternalProfiles() { pywebview.api.import_external_profiles(); }
+
+  // Paczka modów z folderu: profil tworzy się z wersji i loadera z formularza.
+  function importModFolder() {
+    pywebview.api.import_mod_folder({
+      name: document.getElementById('p-name').value,
+      mc_version: document.getElementById('p-mc').value,
+      loader: document.getElementById('p-loader').value,
+      server: document.getElementById('p-server').value,
+      world: document.getElementById('p-world').value,
+      optifine_jar: document.getElementById('p-optifine').value,
+    });
+  }
+
+  function onModFolderImported(name, count) {
+    loadProfiles();
+    showToast(`Profil „${name}” z ${count} modami gotowy`);
+  }
 
   function onProfilesImported(added, skipped) {
     loadProfiles();
