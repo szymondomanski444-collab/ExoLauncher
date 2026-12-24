@@ -344,8 +344,12 @@ class Api:
 
     def _check_update(self, manual=False):
         try:
-            with urllib.request.urlopen(UPDATE_VERSION_URL, timeout=10) as r:
+            # parametr z czasem omija cache raw.githubusercontent.com (potrafi trzymać starą wersję kilka minut)
+            req = urllib.request.Request(f"{UPDATE_VERSION_URL}?t={int(time.time())}",
+                                         headers={"Cache-Control": "no-cache"})
+            with urllib.request.urlopen(req, timeout=10) as r:
                 latest = r.read().decode("utf-8").strip()
+            log.info("Sprawdzenie aktualizacji: zainstalowana %s, na GitHub %s", APP_VERSION, latest)
             info = {"current": APP_VERSION, "latest": latest,
                     "newer": version_tuple(latest) > version_tuple(APP_VERSION)}
         except Exception as e:
