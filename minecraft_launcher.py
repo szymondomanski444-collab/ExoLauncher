@@ -43,7 +43,7 @@ from urllib.parse import urlparse, parse_qs, unquote
 import webview
 import minecraft_launcher_lib as mll
 
-APP_VERSION = "1.0.14"
+APP_VERSION = "1.0.15"
 UPDATE_VERSION_URL = "https://raw.githubusercontent.com/szymondomanski444-collab/ExoLauncher/main/version.txt"
 INSTALLER_URL = "https://github.com/szymondomanski444-collab/ExoLauncher/raw/main/ExoLauncher-Setup.exe"
 
