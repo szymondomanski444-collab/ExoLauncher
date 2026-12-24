@@ -401,6 +401,29 @@
                    font: inherit; font-size: 11px; font-weight: 800; letter-spacing: 1.4px; cursor: pointer; text-align: center; }
   .update-banner[hidden] { display: none; }
 
+  /* ---------- wiersze profili (styl listy) ---------- */
+  .profile-list { margin-top: 26px; display: flex; flex-direction: column; gap: 10px; max-width: 880px; }
+  .prow { display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 12px; border-radius: 16px;
+          background: var(--surface); border: 1px solid var(--line); cursor: pointer;
+          transition: border-color .2s, background .2s, transform .2s; }
+  .prow:hover { border-color: var(--line-hi); transform: translateX(2px); }
+  .prow.selected { border-color: #fff; background: var(--surface-hi); box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+  .prow-icon { width: 46px; height: 46px; border-radius: 12px; flex: none; display: grid; place-items: center;
+               background: rgba(255,255,255,.08); font-size: 18px; font-weight: 900; }
+  .prow.selected .prow-icon { background: #fff; color: #000; }
+  .prow-info { flex: 1; min-width: 0; }
+  .prow-name { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prow-meta { margin-top: 3px; font-size: 12px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prow-play { padding: 8px 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,.3); background: none;
+               color: inherit; font: inherit; font-size: 12px; font-weight: 800; letter-spacing: 1.5px; cursor: pointer; }
+  .prow-play:hover { border-color: #fff; }
+  .prow.selected .prow-play { background: #fff; color: #000; border-color: #fff; }
+  .prow-play:disabled { opacity: .35; cursor: default; }
+  .prow-ico { width: 34px; height: 34px; border-radius: 10px; flex: none; display: grid; place-items: center;
+              border: 1px solid rgba(255,255,255,.14); background: none; color: inherit; cursor: pointer; }
+  .prow-ico:hover { border-color: #fff; }
+  .prow-ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
   /* ---------- wąski ekran ---------- */
   @media (max-width: 900px) {
     .wiz { grid-template-columns: 1fr; }
@@ -825,6 +848,7 @@
     document.getElementById('tag').textContent =
       selected ? selected.name.toUpperCase() : 'BRAK PROFILU';
     renderPlayPanels();
+    renderProfiles();
   }
 
   function panelRow(label, value) {
@@ -1230,23 +1254,63 @@
     return c;
   }
 
+  const ICON_FOLDER = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  const ICON_TRASH = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>';
+
+  // Wiersz profilu: w widoku Graj z przyciskiem GRAJ, w Profilach z ikonami folderu i usuwania.
+  function profileRow(p, mode) {
+    const row = document.createElement('div');
+    row.className = 'prow' + (p.id === selectedId ? ' selected' : '');
+    const icon = document.createElement('div');
+    icon.className = 'prow-icon';
+    icon.textContent = (p.name || '?').charAt(0).toUpperCase();
+    const info = document.createElement('div');
+    info.className = 'prow-info';
+    const name = document.createElement('div');
+    name.className = 'prow-name';
+    name.textContent = p.name;
+    const meta = document.createElement('div');
+    meta.className = 'prow-meta';
+    meta.textContent = [p.mc_version, LOADER_NAMES[p.loader], fmtTime(p.playtime_s || 0),
+                        (p.server || p.world) ? 'Quick Play' : ''].filter(Boolean).join(' · ');
+    info.append(name, meta);
+    row.append(icon, info);
+
+    if (mode === 'play') {
+      row.onclick = () => { selectedId = p.id; renderProfiles(); updatePlayButton(); };
+      const play = document.createElement('button');
+      play.className = 'prow-play';
+      play.textContent = 'GRAJ';
+      play.disabled = busy || gameRunning || !identity;
+      play.onclick = (e) => { e.stopPropagation(); selectedId = p.id; renderProfiles(); updatePlayButton(); onPlay(); };
+      row.append(play);
+    } else {
+      const folder = document.createElement('button');
+      folder.className = 'prow-ico';
+      folder.title = 'Otwórz folder gry';
+      folder.innerHTML = ICON_FOLDER;
+      folder.onclick = (e) => { e.stopPropagation(); pywebview.api.open_profile_folder(p.id); };
+      const del = document.createElement('button');
+      del.className = 'prow-ico';
+      del.title = 'Usuń profil';
+      del.innerHTML = ICON_TRASH;
+      del.onclick = (e) => { e.stopPropagation(); deleteProfile(p.id); };
+      row.append(folder, del);
+    }
+    return row;
+  }
+
   function renderProfiles() {
     const play = document.getElementById('profile-list');
     const mgmt = document.getElementById('profiles-list');
-    play.innerHTML = '';
-    mgmt.innerHTML = '';
-
+    play.replaceChildren();
+    mgmt.replaceChildren();
     if (!profiles.length) {
       play.innerHTML = '<div class="empty">Brak profili. Dodaj pierwszy w zakładce Profile.</div>';
     }
     profiles.forEach(p => {
-      play.appendChild(profileCard(p, () => { selectedId = p.id; renderProfiles(); updatePlayButton(); }, null));
-
-      const del = document.createElement('button');
-      del.className = 'btn ghost small';
-      del.textContent = 'USUŃ';
-      del.onclick = (e) => { e.stopPropagation(); deleteProfile(p.id); };
-      mgmt.appendChild(profileCard(p, null, del));
+      play.appendChild(profileRow(p, 'play'));
+      mgmt.appendChild(profileRow(p, 'manage'));
     });
     renderModsProfiles();
   }

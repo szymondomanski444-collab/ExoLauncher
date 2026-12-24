@@ -439,6 +439,14 @@ class Api:
         log.info("Utworzono profil %s (%s %s)", p["name"], p["mc_version"], p["loader"])
         return profiles
 
+    def open_profile_folder(self, pid):
+        profile = next((p for p in load_profiles() if p["id"] == pid), None)
+        if profile is None or not os.path.isdir(profile["game_dir"]):
+            self._error("Folder gry tego profilu nie istnieje.")
+            return False
+        os.startfile(profile["game_dir"])
+        return True
+
     def delete_profile(self, pid):
         # Folder z plikami gry zostaje na dysku, żeby nie stracić świata ani modów.
         profiles = [p for p in load_profiles() if p["id"] != pid]
